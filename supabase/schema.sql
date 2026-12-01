@@ -360,7 +360,9 @@ create policy socio_tudo on public.bonus_media for all to authenticated using (p
 drop policy if exists motorista_ve_bonus on public.bonus_media;
 create policy motorista_ve_bonus on public.bonus_media for select to authenticated using (motorista_id = public.meu_motorista());
 
--- Calcula a média da semana (sábado anterior até sexta) de cada motorista e lança o bônus como despesa "a pagar".
+-- Calcula a média da semana de cada motorista e lança o bônus como despesa "a pagar".
+-- A partir do fechamento de 24/10/2026: segunda até o próprio sábado do fechamento (abastecimentos do sábado entram).
+-- Antes disso: sábado anterior até sexta.
 create or replace function public.calcular_bonus_media(p_sabado date default null)
 returns setof public.bonus_media language plpgsql security definer set search_path = public as $$
 declare
@@ -373,7 +375,11 @@ begin
     raise exception 'Apenas sócios podem calcular o bônus';
   end if;
   v_sab := v_sab - ((extract(dow from v_sab)::int + 1) % 7); -- ajusta para o sábado da data (dow 6 = sábado)
-  v_ini := v_sab - 7; v_fim := v_sab - 1;
+  if v_sab >= date '2026-10-24' then
+    v_ini := v_sab - 5; v_fim := v_sab;
+  else
+    v_ini := v_sab - 7; v_fim := v_sab - 1;
+  end if;
   select * into cfg from public.config limit 1;
   for m in select * from public.motoristas where ativo loop
     select max(km) into v_ant from public.abastecimentos a where a.motorista_id = m.id and a.data < v_ini;
