@@ -788,3 +788,6 @@ create table if not exists public.jarvis_segredos (nome text primary key, valor 
 alter table public.jarvis_segredos enable row level security;
 revoke all on public.jarvis_segredos from anon, authenticated;
 -- jarvis_definir_chave_cerebro(chave): sócio grava (só aceita sk-ant-…), nunca devolve o valor. jarvis_cerebro_ativo(): diz se há chave.
+
+-- JARVIS · ponte pelo Mac (migração jarvis_ponte_mac): o app grava em jarvis_perguntas, o programa ferramentas/jarvis_ponte.py
+-- (LaunchAgent com.gobbo.jarvis-ponte) responde com o Claude Code da assinatura do André; jarvis_ponte.visto_em = sinal de vida.

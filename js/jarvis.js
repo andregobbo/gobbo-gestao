@@ -503,12 +503,42 @@ function contextoGestao() {
   return linhas.filter(Boolean).join("\n");
 }
 // cérebro ativo = chave da Anthropic no cofre do JARVIS (só a função do servidor lê o valor)
-let cerebroAtivo = false, conversasRecentes = "";
+// Ponte pelo Mac: o programa jarvis_ponte.py responde com o Claude da assinatura do André (sem custo de API).
+let cerebroAtivo = false, chaveNuvem = false, ponteViva = false, conversasRecentes = "", ponteVistaEm = 0;
+async function verPonte() {
+  if (db.getModo() !== "supabase") return false;
+  if (Date.now() - ponteVistaEm < 30000) return ponteViva;
+  try {
+    const cli = await db.supabase();
+    const { data } = await cli.from("jarvis_ponte").select("visto_em").eq("id", 1).maybeSingle();
+    ponteViva = !!data && Date.now() - new Date(data.visto_em).getTime() < 75000;
+  } catch { ponteViva = false; }
+  ponteVistaEm = Date.now(); cerebroAtivo = ponteViva || chaveNuvem;
+  return ponteViva;
+}
+/** Pergunta ao Claude do Mac pela ponte. Devolve o texto ou null (ponte falhou: usa outro caminho). */
+async function perguntarPonte(txt, corpo) {
+  const cli = await db.supabase();
+  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt,
+    historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
+  if (error) return null;
+  const ate = Date.now() + 260000;
+  while (Date.now() < ate) {
+    await new Promise(r => setTimeout(r, 1200));
+    const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
+    if (r?.status === "pronta") return r.resposta;
+    if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
+    if (r?.status === "nova" && Date.now() - (ate - 260000) > 20000) { ponteVistaEm = 0; if (!(await verPonte())) return null; } // ninguém pegou: Mac fora
+  }
+  ultimoErroPonte = "demorou demais"; return null;
+}
+let ultimoErroPonte = "";
 async function verificarCerebro() {
   if (db.getModo() !== "supabase") return;
   try {
     const cli = await db.supabase();
-    const { data } = await cli.rpc("jarvis_cerebro_ativo"); cerebroAtivo = data === true;
+    const { data } = await cli.rpc("jarvis_cerebro_ativo"); chaveNuvem = data === true;
+    ponteVistaEm = 0; await verPonte();
     const { data: cs } = await cli.from("jarvis_conversas").select("inicio, titulo").order("inicio", { ascending: false }).limit(8);
     conversasRecentes = (cs || []).map(c => new Date(c.inicio).toLocaleDateString("pt-BR") + " " + c.titulo).join("; ");
   } catch { /* sem rede: segue com o que tem */ }
@@ -544,14 +574,20 @@ async function cerebro(txt) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: {
-      pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
-      agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) } });
+      agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
+    // 1º: Claude do Mac (assinatura); 2º: cérebro da nuvem (chave); 3º: fila de tarefas
+    if (await verPonte()) {
+      const r = await perguntarPonte(txt, corpo);
+      if (r) { db.recarregar?.().catch(() => {}); return r; }
+      if (!chaveNuvem) return "André, o Claude do Mac não conseguiu responder agora" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Tente de novo em instantes.";
+    }
+    const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: corpo });
     if (error) throw error;
     if (data?.semChave) {
       await novaTarefa("tarefa", txt);
-      return "André, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas. Para me ativar, diga “Jarvis, ativar cérebro” e cole a chave da Anthropic.";
+      return "André, o Claude do Mac está fora do ar agora (Mac desligado ou sem internet), então anotei o pedido na fila de tarefas para ele responder assim que voltar.";
     }
     if (data?.erro) throw new Error(data.erro);
     if (data?.tarefas?.length) db.recarregar?.().catch(() => {});
@@ -963,7 +999,7 @@ async function iniciar() {
   msg(resumoGeral(), "j"); // fala só depois de um toque (o navegador bloqueia voz automática)
   briefing();
   carregarClima(false).catch(() => {});
-  verificarCerebro();
+  verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
   carregarNoticias();
   if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho }).catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
