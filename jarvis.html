@@ -19,6 +19,7 @@
       <div class="relogio"><span id="hora">--:--</span><span id="data"></span></div>
       <div class="acoes">
         <span id="conexao" class="pill">conectando…</span>
+        <button id="bSent" class="btn off" title="Modo sentinela: fica ouvindo e responde quando você diz “Jarvis”">🛡 sentinela</button>
         <button id="bVoz" class="btn" title="Ligar/desligar a voz do JARVIS">🔊 voz</button>
         <a class="btn" href="index.html">abrir app ↗</a>
       </div>
@@ -32,14 +33,17 @@
     </section>
 
     <section class="centro">
-      <div class="reator" id="reator" title="Toque para falar">
-        <svg viewBox="0 0 200 200" aria-hidden="true">
-          <circle class="anel a1" cx="100" cy="100" r="92"/>
-          <circle class="anel a2" cx="100" cy="100" r="78"/>
-          <circle class="anel a3" cx="100" cy="100" r="64"/>
-          <circle class="nucleo" cx="100" cy="100" r="34"/>
+      <div class="planeta-box">
+        <canvas id="planeta" aria-label="Toque no planeta para falar com o JARVIS"></canvas>
+        <svg class="arcos" viewBox="0 0 400 400" aria-hidden="true">
+          <circle class="arco g1" cx="200" cy="200" r="196"/>
+          <circle class="arco g2" cx="200" cy="200" r="186"/>
+          <circle class="arco g3" cx="200" cy="200" r="176"/>
         </svg>
-        <div class="rotulo" id="estado">pronto</div>
+        <div class="estado-box"><div class="onda" id="onda"></div><div id="estado" class="rotulo">pronto</div></div>
+      </div>
+      <div class="chips" id="chips">
+        <span data-e="ouvindo">◉ ouvindo</span><span data-e="pensando">◉ pensando</span><span data-e="falando">◉ falando</span><span id="chipSent">◉ sentinela</span>
       </div>
       <div id="conversa" class="conversa" aria-live="polite"></div>
       <form id="form" class="entrada" autocomplete="off">
@@ -48,6 +52,13 @@
         <button class="btn" type="submit">enviar</button>
       </form>
       <div id="atalhos" class="atalhos"></div>
+      <nav class="modulos">
+        <a href="index.html#holding"><b>Holding</b><span>livro-caixa e sócios</span></a>
+        <a href="index.html#lancamentos"><b>Lançamentos</b><span>fretes e despesas</span></a>
+        <a href="index.html#kanban"><b>Contas</b><span>a pagar e acertos</span></a>
+        <a href="index.html#frota"><b>Frota</b><span>caminhões e manutenção</span></a>
+        <a href="index.html#relatorios"><b>Relatórios</b><span>semanas e resultados</span></a>
+      </nav>
     </section>
 
     <section class="col dir">

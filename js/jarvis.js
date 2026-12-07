@@ -2,12 +2,16 @@
 // Lê os mesmos dados do app (Supabase, com o login já feito neste aparelho). Nada de dados neste arquivo.
 import * as db from "./db.js";
 import * as C from "./calc.js";
+import { criarPlaneta } from "./jarvis-planeta.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const D = () => db.dados();
 const hoje = () => C.hojeISO();
 let vozLigada = localStorage.getItem("jarvis_voz") !== "0";
+const planeta = criarPlaneta($("planeta"));
+const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#96f5ff", pensando: "#5a96ff", falando: "#e8b214" };
+let estadoAtual = "pronto";
 
 // ---------------- leitura dos dados ----------------
 const pago = m => !m.status || m.status === "pago";
@@ -101,6 +105,7 @@ function desenhar() {
   const al = C.alertas(D());
   $("alertas").innerHTML = al.length ? al.slice(0, 12).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join("")
     : `<li class="vazio">Tudo em ordem. Nenhum alerta.</li>`;
+  planeta.setAgentes(agentes());
   $("agentes").innerHTML = agentes().map(a => `<div class="agente ${a.nivel}" data-id="${a.id}"><span class="luz"></span>
     <span class="nome">${esc(a.nome)}</span><span class="st">${esc(a.st)}</span></div>`).join("");
   document.querySelectorAll(".agente").forEach(el => el.onclick = () => {
@@ -115,7 +120,8 @@ function msg(texto, quem) {
 }
 function responder(texto, pergunta) {
   if (pergunta) msg(pergunta, "u");
-  msg(texto, "j"); falar(texto);
+  estado("pensando");
+  setTimeout(() => { msg(texto, "j"); if (!falar(texto)) estado("pronto"); }, pergunta ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -159,11 +165,27 @@ function interpretar(txt) {
 
 // ---------------- voz ----------------
 function estado(e) {
-  $("reator").classList.toggle("ouvindo", e === "ouvindo");
-  $("reator").classList.toggle("falando", e === "falando");
+  estadoAtual = e;
+  planeta.setEstado(e);
+  document.documentElement.style.setProperty("--cor-estado", COR_ESTADO[e] || COR_ESTADO.pronto);
   $("bMic").classList.toggle("on", e === "ouvindo");
-  $("estado").textContent = { ouvindo: "ouvindo", falando: "falando", pronto: "pronto" }[e] || e;
+  $("estado").textContent = { ouvindo: "ouvindo", falando: "falando", pensando: "pensando", pronto: sentinela ? "sentinela" : "pronto" }[e] || e;
+  document.querySelectorAll("#chips [data-e]").forEach(c => c.classList.toggle("on", c.dataset.e === e));
 }
+// barras da onda sob o planeta (seguem o nível da voz)
+let nivelOnda = 0;
+const barras = Array.from({ length: 21 }, () => { const i = document.createElement("i"); $("onda").appendChild(i); return i; });
+(function animarOnda() {
+  const t = performance.now() / 1000;
+  const base = estadoAtual === "falando" ? .55 : estadoAtual === "ouvindo" ? .2 + nivelOnda * 2 : estadoAtual === "pensando" ? .25 : .04;
+  barras.forEach((b, i) => {
+    const centro = 1 - Math.abs(i - 10) / 11;
+    const h = 3 + 19 * Math.min(1, base * centro * (.55 + .45 * Math.abs(Math.sin(t * 7 + i * .9) * Math.cos(t * 3.1 + i * .4))));
+    b.style.height = h.toFixed(1) + "px";
+  });
+  requestAnimationFrame(animarOnda);
+})();
+
 let vozPt = null;
 function escolherVoz() {
   const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith("pt"));
@@ -171,30 +193,86 @@ function escolherVoz() {
 }
 if ("speechSynthesis" in window) { escolherVoz(); speechSynthesis.onvoiceschanged = escolherVoz; }
 function falar(texto) {
-  if (!vozLigada || !("speechSynthesis" in window)) return;
+  if (!vozLigada || !("speechSynthesis" in window)) return false;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(texto.replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". "));
   u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
-  u.onstart = () => estado("falando"); u.onend = u.onerror = () => estado("pronto");
+  u.onstart = () => estado("falando");
+  u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
+  u.onend = u.onerror = () => { estado("pronto"); retomarSentinela(); };
+  pausarSentinela();
   speechSynthesis.speak(u);
+  return true;
 }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, ouvindo = false;
+const ehIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let rec = null, ouvindo = false, medidor = null;
+
+async function ligarMedidor() {
+  if (ehIOS || medidor || !navigator.mediaDevices?.getUserMedia) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    medidor = { stream, ac, timer: setInterval(() => {
+      an.getByteTimeDomainData(buf);
+      let soma = 0; for (const v of buf) soma += ((v - 128) / 128) ** 2;
+      nivelOnda = Math.min(1, Math.sqrt(soma / buf.length) * 4); planeta.setMic(nivelOnda);
+    }, 50) };
+  } catch { medidor = null; }
+}
+function desligarMedidor() {
+  if (!medidor) return;
+  clearInterval(medidor.timer); medidor.stream.getTracks().forEach(t => t.stop()); medidor.ac.close();
+  medidor = null; nivelOnda = 0; planeta.setMic(0);
+}
+
 function ouvir() {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
   if (ouvindo) { rec.stop(); return; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
+  pausarSentinela();
   rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onstart = () => { ouvindo = true; estado("ouvindo"); };
+  rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); };
   rec.onresult = e => {
     const r = e.results[e.results.length - 1]; $("texto").value = r[0].transcript;
-    if (r.isFinal) enviar(r[0].transcript);
+    planeta.pulso(.3);
+    if (r.isFinal) { desligarMedidor(); enviar(r[0].transcript); }
   };
   rec.onerror = e => { if (e.error === "not-allowed") responder("Preciso de permissão do microfone para ouvir você."); };
-  rec.onend = () => { ouvindo = false; estado("pronto"); };
+  rec.onend = () => { ouvindo = false; desligarMedidor(); if (estadoAtual === "ouvindo") { estado("pronto"); retomarSentinela(); } };
   rec.start();
 }
+
+// ---------------- modo sentinela: fica ouvindo e responde quando ouve "Jarvis" ----------------
+let sentinela = false, recSent = null, sentPausada = false;
+function iniciarSentinela() {
+  if (!sentinela || sentPausada || recSent || !Rec) return;
+  recSent = new Rec(); recSent.lang = "pt-BR"; recSent.continuous = true; recSent.interimResults = false;
+  recSent.onresult = e => {
+    const frase = e.results[e.results.length - 1][0].transcript;
+    const m = sem(frase).match(/(?:jarvis|jarviz|jervis|djarvis)[\s,.!?]*(.*)$/);
+    if (!m) return;
+    planeta.pulso(1);
+    if (m[1].trim().length > 2) enviar(m[1]);
+    else { pausarSentinela(); responder("Pois não, André?"); setTimeout(() => { if (!ouvindo) ouvir(); }, 1600); }
+  };
+  recSent.onend = () => { recSent = null; if (sentinela && !sentPausada) setTimeout(iniciarSentinela, 400); };
+  recSent.onerror = e => { if (e.error === "not-allowed") { alternarSentinela(false); responder("Preciso de permissão do microfone para o modo sentinela."); } };
+  try { recSent.start(); } catch { recSent = null; }
+}
+function pausarSentinela() { sentPausada = true; if (recSent) { try { recSent.abort(); } catch { /* */ } recSent = null; } }
+function retomarSentinela() { sentPausada = false; if (sentinela) setTimeout(iniciarSentinela, 500); }
+function alternarSentinela(liga) {
+  sentinela = liga;
+  $("bSent").classList.toggle("off", !liga); $("chipSent").classList.toggle("on", liga);
+  if (liga) { sentPausada = false; iniciarSentinela(); responder("Modo sentinela ativado. Diga “Jarvis” e a sua pergunta."); }
+  else { pausarSentinela(); estado("pronto"); }
+}
+
 function enviar(txt) {
   txt = (txt || "").trim(); if (!txt) return;
   $("texto").value = "";
@@ -215,7 +293,15 @@ async function iniciar() {
   $("bVoz").classList.toggle("off", !vozLigada);
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); if (!vozLigada && "speechSynthesis" in window) speechSynthesis.cancel(); };
-  $("bMic").onclick = ouvir; $("reator").onclick = ouvir;
+  $("bMic").onclick = ouvir;
+  $("planeta").onclick = e => {
+    const r = $("planeta").getBoundingClientRect();
+    const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
+    const a = id && agentes().find(x => x.id === id);
+    if (a) responder(a.fala, `Status: ${a.nome}`); else ouvir();
+  };
+  $("bSent").onclick = () => alternarSentinela(!sentinela);
+  if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
   $("atalhos").innerHTML = ["Resumo do dia", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
     .map(a => `<button type="button">${a}</button>`).join("");

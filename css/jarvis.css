@@ -14,7 +14,7 @@ body { background:
   repeating-linear-gradient(90deg, rgba(0, 229, 255, .025) 0 1px, transparent 1px 32px), var(--fundo); }
 a { color: var(--ciano); }
 
-.hud { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(360px, 1.4fr) minmax(260px, 1fr);
+.hud { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(380px, 1.9fr) minmax(250px, 1fr);
   grid-template-rows: auto 1fr; gap: 16px; padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); min-height: 100%; }
 .topo { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px;
   border-bottom: 1px solid var(--borda); padding: 4px 0 12px; padding-top: env(safe-area-inset-top); }
@@ -55,24 +55,29 @@ h2 small { color: var(--fraco); letter-spacing: .1em; margin-left: 6px; }
 .alertas li.vazio { color: var(--ok); border-color: var(--ok); }
 
 .centro { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; }
-.reator { position: relative; width: min(260px, 60vw); aspect-ratio: 1; cursor: pointer; margin: 4px 0 10px; -webkit-tap-highlight-color: transparent; }
-.reator svg { width: 100%; height: 100%; overflow: visible; }
-.anel { fill: none; stroke: var(--ciano); transform-origin: 100px 100px; }
-.a1 { stroke-width: 1.5; stroke-dasharray: 4 10; opacity: .6; animation: gira 40s linear infinite; }
-.a2 { stroke-width: 6; stroke-dasharray: 60 22; opacity: .35; animation: gira 18s linear infinite reverse; }
-.a3 { stroke-width: 2; stroke-dasharray: 120 20 8 20; opacity: .8; animation: gira 9s linear infinite; }
-.nucleo { fill: rgba(0, 229, 255, .18); stroke: var(--ciano2); stroke-width: 2; filter: drop-shadow(0 0 14px var(--ciano));
-  transform-origin: 100px 100px; animation: pulsa 3.2s ease-in-out infinite; }
-.rotulo { position: absolute; inset: 0; display: grid; place-items: center; font: 600 11px var(--mono); letter-spacing: .25em;
-  text-transform: uppercase; color: var(--ciano2); pointer-events: none; }
-.reator.ouvindo .nucleo { fill: rgba(255, 84, 104, .25); stroke: var(--alto); animation-duration: .8s; }
-.reator.ouvindo .rotulo { color: var(--alto); }
-.reator.falando .nucleo { animation-duration: .5s; }
-.reator.falando .a2, .reator.falando .a3 { animation-duration: 3s; }
+.planeta-box { position: relative; width: 100%; height: min(56vh, 560px); min-height: 320px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#planeta { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.arcos { position: absolute; left: 50%; top: 50%; width: min(68%, 54vh); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; overflow: visible; }
+.arco { fill: none; stroke: var(--cor-estado, var(--ciano)); transform-origin: 200px 200px; transition: stroke .6s; }
+.g1 { stroke-width: 1; stroke-dasharray: 2 6; opacity: .35; animation: gira 60s linear infinite; }
+.g2 { stroke-width: 3; stroke-dasharray: 90 40 10 40 160 60; opacity: .3; animation: gira 30s linear infinite reverse; }
+.g3 { stroke-width: 1.5; stroke-dasharray: 220 80 40 80; opacity: .5; animation: gira 14s linear infinite; }
+.estado-box { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.onda { display: flex; gap: 3px; align-items: center; height: 22px; }
+.onda i { width: 3px; border-radius: 2px; background: var(--cor-estado, var(--ciano)); height: 3px; opacity: .8; transition: height .08s, background .6s; }
+.rotulo { font: 600 12px var(--mono); letter-spacing: .35em; text-transform: uppercase; color: var(--cor-estado, var(--ciano2)); transition: color .6s; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 2px 0 10px; }
+.chips span { font: 11px var(--mono); letter-spacing: .1em; color: var(--fraco); border: 1px solid var(--borda); border-radius: 14px; padding: 3px 10px; transition: all .3s; }
+.chips span.on { color: var(--cor-estado, var(--ciano)); border-color: var(--cor-estado, var(--ciano)); box-shadow: 0 0 10px color-mix(in srgb, var(--cor-estado, #00e5ff) 40%, transparent); }
+.modulos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; width: 100%; margin-top: 12px; }
+.modulos a { text-decoration: none; background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; }
+.modulos a:hover { border-color: var(--ciano); box-shadow: 0 0 10px rgba(0, 229, 255, .25); }
+.modulos b { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ciano2); }
+.modulos span { font-size: 11px; color: var(--fraco); }
 @keyframes gira { to { transform: rotate(360deg); } }
 @keyframes pulsa { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.08); opacity: 1; } }
 
-.conversa { width: 100%; flex: 1; min-height: 160px; max-height: 44vh; overflow: auto; display: flex; flex-direction: column; gap: 8px;
+.conversa { width: 100%; flex: 1; min-height: 120px; max-height: 26vh; overflow: auto; display: flex; flex-direction: column; gap: 8px;
   padding: 10px; border: 1px solid var(--borda); border-radius: 6px; background: rgba(3, 12, 22, .6); }
 .msg { max-width: 92%; padding: 8px 11px; border-radius: 6px; white-space: pre-line; font-size: 13px; }
 .msg.j { align-self: flex-start; background: rgba(0, 229, 255, .08); border: 1px solid var(--borda); }
@@ -100,6 +105,7 @@ h2 small { color: var(--fraco); letter-spacing: .1em; margin-left: 6px; }
 .agente .st { font-size: 12px; color: var(--fraco); }
 @keyframes pisca { 50% { opacity: .35; } }
 
+.carregando .planeta-box { opacity: .6; }
 .carregando .col, .carregando .entrada, .carregando .atalhos { opacity: .25; pointer-events: none; }
 .aviso-tela { margin: 20vh auto; max-width: 420px; text-align: center; color: var(--fraco); }
 
@@ -109,6 +115,8 @@ h2 small { color: var(--fraco); letter-spacing: .1em; margin-left: 6px; }
   .relogio { display: none; }
   .centro { order: 1; } .esq { order: 2; } .dir { order: 3; }
   .conversa { max-height: 36vh; }
-  .reator { width: min(200px, 52vw); }
+  .planeta-box { height: 52vh; min-height: 300px; }
+  .arcos { width: min(84%, 44vh); }
+  .modulos { grid-template-columns: repeat(2, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { .anel, .nucleo, .luz { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .arco, .luz { animation: none !important; } }
