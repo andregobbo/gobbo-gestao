@@ -235,7 +235,7 @@ function subEstado() {
 function briefing() {
   const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok"), al = C.alertas(D()).filter(a => a.nivel === "alto");
   $("bHora").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  $("bTitulo").textContent = probl.length ? `${saudacao()}, André. ${probl.length} área(s) pedem atenção` : `${saudacao()}, André. O dia está em ordem`;
+  $("bTitulo").textContent = probl.length ? `${saudacao()}, senhor. ${probl.length} área(s) pedem atenção` : `${saudacao()}, senhor. O dia está em ordem`;
   const itens = [...probl.slice(0, 4).map(a => `${a.nome}: ${a.st}`), ...al.slice(0, 2).map(a => a.texto)];
   $("bItens").innerHTML = (itens.length ? itens : ["Nenhuma pendência importante agora."]).map(t => `<li>${esc(t)}</li>`).join("");
   $("briefing").hidden = false;
@@ -274,7 +274,7 @@ function saudacao() {
 function resumoGeral() {
   const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok");
   const ym = mesRef(), r = C.resumoMes(D(), ym);
-  return `${saudacao()}, André. ${nomeMes(ym)}: ${r.nFretes} fretes, faturamento de ${C.brl(r.fat)}. `
+  return `${saudacao()}, senhor. ${nomeMes(ym)}: ${r.nFretes} fretes, faturamento de ${C.brl(r.fat)}. `
     + (probl.length ? `${probl.length} área(s) pedem atenção: ` + probl.map(a => a.nome).join(", ") + ". Toque num agente para detalhes."
       : "Todas as áreas estão em ordem.");
 }
@@ -360,14 +360,65 @@ async function carregarNoticias() {
   return noticias;
 }
 
-async function bomDia() {
+const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
+const AJUDA = "Em que posso ajudar?";
+async function bomDia(completo = true) {
   const [c, n] = await Promise.all([clima || carregarClima(true).catch(() => null), noticias || carregarNoticias()]);
-  const pegar = tema => (n.find(t => t.tema === tema)?.itens || []).slice(0, 2).map(i => i.titulo);
-  const manchetes = [...pegar("Transporte e logística"), ...pegar("Diesel e combustíveis"), ...pegar("Economia").slice(0, 1), ...pegar("Mundo").slice(0, 1)];
+  const pegar = (tema, q = 2) => (n.find(t => t.tema === tema)?.itens || []).slice(0, q).map(i => i.titulo.replace(/[.!]+$/, ""));
+  const manchetes = completo
+    ? [...pegar("Transporte e logística"), ...pegar("Diesel e combustíveis"), ...pegar("Economia", 1), ...pegar("Mundo", 1)]
+    : [...pegar("Transporte e logística", 1), ...pegar("Diesel e combustíveis", 1), ...pegar("Economia", 1)];
   briefing();
-  return `${resumoGeral()}\n\n${falaClima(c)}`
-    + (manchetes.length ? `\n\nPrincipais notícias para o seu negócio:\n` + manchetes.map(t => "• " + t).join("\n") : "")
-    + (pendentesFila().length ? `\n\nFila: ${pendentesFila().length} tarefa(s) aguardando o Claude.` : "");
+  const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok");
+  const h = hoje(), prox = eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 1) && !e.feito);
+  const partes = [`${saudacao()}, senhor.`, falaClima(c)];
+  if (manchetes.length) partes.push((completo ? "Principais notícias para o seu negócio:\n" : "Atualização das notícias:\n") + manchetes.map(t => "• " + t + ".").join("\n"));
+  if (prox.length) partes.push(`Para hoje e amanhã: ` + prox.slice(0, 4).map(e => e.texto + (e.valor ? " – " + C.brl(e.valor) : "")).join("; ") + ".");
+  partes.push(probl.length ? `Na gestão, ${probl.length} área(s) pedem atenção: ${probl.map(a => a.nome).join(", ")}.` : "Na gestão, todas as áreas estão em ordem.");
+  if (pendentesFila().length) partes.push(`Há ${pendentesFila().length} tarefa(s) na fila do Claude.`);
+  partes.push(AJUDA);
+  return partes.join("\n\n");
+}
+async function saudar() {
+  const k = `jarvis_saud_${hoje()}_${periodo()}`;
+  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); return bomDia(periodo() === "manha"); }
+  return `${saudacao()}, senhor. ${AJUDA}`;
+}
+const chamado = () => `Pois não, senhor. ${AJUDA}`;
+
+// ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
+const hist = [];
+function contextoGestao() {
+  const ym = mesRef(), r = C.resumoMes(D(), ym), h = hoje();
+  const linhas = [
+    `Mês de referência ${nomeMes(ym)}: ${r.nFretes} fretes, faturamento ${C.brl(r.fat)}, custo ${C.brl(r.custo)}, resultado ${C.brl(r.lucro)}, margem ${C.pct(r.margem)}.`,
+    "Agentes: " + agentes().map(a => `${a.nome} (${a.nivel}): ${a.fala}`).join(" | "),
+    "Alertas: " + (C.alertas(D()).slice(0, 8).map(a => a.texto).join("; ") || "nenhum"),
+    "Próximos 7 dias: " + (eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 7) && !e.feito).slice(0, 10).map(e => `${C.dataBR(e.data)} ${e.texto}${e.valor ? " " + C.brl(e.valor) : ""}`).join("; ") || "nada"),
+    "O que o senhor me ensinou: " + (memoria().slice(-15).map(m => m.texto).join("; ") || "nada"),
+    "Fila do Claude: " + (pendentesFila().map(x => x.texto).join("; ") || "vazia"),
+    clima ? "Clima: " + falaClima(clima) : "",
+  ];
+  return linhas.filter(Boolean).join("\n");
+}
+async function cerebro(txt) {
+  if (db.getModo() === "demo") return "Senhor, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
+  try {
+    const cli = await db.supabase();
+    const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: {
+      pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
+      agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) } });
+    if (error) throw error;
+    if (data?.semChave) {
+      await novaTarefa("tarefa", txt);
+      return "Senhor, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas.";
+    }
+    if (data?.erro) throw new Error(data.erro);
+    if (data?.tarefas?.length) db.recarregar?.().catch(() => {});
+    return data.resposta + (data.fontes?.length ? "\n\nFontes: " + data.fontes.slice(0, 3).map(f => f.titulo).join(" · ") : "");
+  } catch (e) {
+    return "Senhor, não consegui consultar o cérebro agora (" + (e.message || e) + ").";
+  }
 }
 
 // ---------------- fila de tarefas: o JARVIS anota, o Claude executa (rotina agendada) ----------------
@@ -416,7 +467,10 @@ function interpretar(txt) {
   }
   const cid = txt.match(/minha cidade (?:e|é)\s+(.+)$/i);
   if (cid) return definirCidade(cid[1].replace(/[.!?]$/, ""));
-  if (/^\s*(jarvis[\s,]*)?(bom dia|boa tarde|boa noite)\b/.test(t) || /(briefing do dia|resumo da manha)/.test(t)) return bomDia();
+  if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
+  if (/(briefing do dia|resumo da manha)/.test(t)) return bomDia(true);
+  if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
+  if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
   if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return (clima ? Promise.resolve(clima) : carregarClima(true)).then(falaClima).catch(() => falaClima(null));
   if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
     const it = n.flatMap(x => x.itens.slice(0, 2).map(i => i.titulo)); return it.length ? "Manchetes de hoje:\n" + it.slice(0, 8).map(x => "• " + x).join("\n") : "Não consegui buscar as notícias agora."; });
@@ -442,8 +496,8 @@ function interpretar(txt) {
   if (lemb.length) resp.push("Pelo que você me ensinou: " + lemb.join(" | "));
   if (resp.length) return resp.join("\n\n");
   if (/(resumo|status|bom dia|boa tarde|boa noite|como esta|situacao|briefing|tudo bem)/.test(t)) return resumoGeral();
-  if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";
-  return "Ainda não sei isso. Você pode me ensinar: “Jarvis, aprenda que …”. Também respondo sobre: resumo, alertas, caixa, fretes, semana, Levíssima, contas, bônus, frota, motoristas e pendências. Na próxima fase vou conversar livremente e acionar os agentes.";
+  if (/(obrigad|valeu)/.test(t)) return "Às ordens, senhor.";
+  return cerebro(txt);
 }
 
 // ---------------- voz ----------------
@@ -479,11 +533,11 @@ if ("speechSynthesis" in window) { escolherVoz(); speechSynthesis.onvoiceschange
 function falar(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(texto.replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". "));
+  const u = new SpeechSynthesisUtterance(texto.replace(/\n\nFontes:[\s\S]*$/, "").replace(/•/g, "").replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". "));
   u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
   u.onstart = () => estado("falando");
   u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
-  u.onend = u.onerror = () => { estado("pronto"); retomarSentinela(); };
+  u.onend = u.onerror = () => { estado("pronto"); if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela(); };
   pausarSentinela();
   speechSynthesis.speak(u);
   return true;
@@ -524,7 +578,7 @@ function ouvir() {
   rec.onresult = e => {
     const r = e.results[e.results.length - 1]; $("texto").value = r[0].transcript;
     planeta.pulso(.3);
-    if (r.isFinal) { desligarMedidor(); enviar(r[0].transcript); }
+    if (r.isFinal) { desligarMedidor(); enviar(r[0].transcript, { voz: true }); }
   };
   rec.onerror = e => { if (e.error === "not-allowed") responder("Preciso de permissão do microfone para ouvir você."); };
   rec.onend = () => { ouvindo = false; desligarMedidor(); if (estadoAtual === "ouvindo") { estado("pronto"); retomarSentinela(); } };
@@ -541,8 +595,8 @@ function iniciarSentinela() {
     const m = sem(frase).match(/(?:jarvis|jarviz|jervis|djarvis)[\s,.!?]*(.*)$/);
     if (!m) return;
     planeta.pulso(1);
-    if (m[1].trim().length > 2) enviar(m[1]);
-    else { pausarSentinela(); responder("Pois não, André?"); setTimeout(() => { if (!ouvindo) ouvir(); }, 1600); }
+    if (m[1].trim().length > 2) enviar(m[1], { voz: true });
+    else enviar("jarvis", { voz: true });
   };
   recSent.onend = () => { recSent = null; if (sentinela && !sentPausada) setTimeout(iniciarSentinela, 400); };
   recSent.onerror = e => { if (e.error === "not-allowed") { alternarSentinela(false); responder("Preciso de permissão do microfone para o modo sentinela."); } };
@@ -557,11 +611,14 @@ function alternarSentinela(liga) {
   else { pausarSentinela(); estado("pronto"); }
 }
 
-function enviar(txt) {
+let escutarDepois = false;
+function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   $("texto").value = ""; perguntasHoje++;
+  estado("pensando");
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { responder(r, txt); subEstado(); })
+    .then(r => { hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+      escutarDepois = !!op.voz && /(ajudar|mais alguma coisa)\?\s*$/.test(r); responder(r, txt); subEstado(); })
     .catch(e => responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt));
 }
 
