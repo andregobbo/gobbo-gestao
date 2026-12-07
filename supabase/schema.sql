@@ -718,3 +718,21 @@ begin
 exception when others then
   raise notice 'pg_cron indisponível – ative a extensão e rode este bloco de novo (%).', sqlerrm;
 end $$;
+
+-- JARVIS: fila de tarefas e melhorias pedidas por voz/texto no painel (jarvis.html).
+-- O Claude lê esta fila (rotina agendada), executa e responde em "resposta".
+create table if not exists public.jarvis_tarefas (
+  id uuid primary key default gen_random_uuid(),
+  criado_em timestamptz not null default now(),
+  tipo text not null default 'tarefa' check (tipo in ('tarefa', 'melhoria', 'lembrete')),
+  texto text not null,
+  status text not null default 'nova' check (status in ('nova', 'em_andamento', 'feita', 'recusada')),
+  resposta text,
+  destino text not null default 'claude',   -- futuro: 'chatgpt'
+  atualizado_em timestamptz not null default now()
+);
+alter table public.jarvis_tarefas enable row level security;
+drop policy if exists socio_tudo on public.jarvis_tarefas;
+create policy socio_tudo on public.jarvis_tarefas for all to authenticated using (public.is_socio()) with check (public.is_socio());
+drop trigger if exists auditoria_trg on public.jarvis_tarefas;
+create trigger auditoria_trg after insert or update or delete on public.jarvis_tarefas for each row execute function public.audita();

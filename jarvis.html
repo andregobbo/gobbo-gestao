@@ -15,58 +15,73 @@
   <!-- Prévia (teste). Nenhum dado da empresa fica neste arquivo: tudo vem do Supabase depois do login. -->
   <div id="hud" class="hud carregando">
     <header class="topo">
-      <div class="marca"><span class="sigla">J.A.R.V.I.S.</span><span class="sub">Gobbo · central de comando</span><span class="previa">PRÉVIA</span></div>
-      <div class="relogio"><span id="hora">--:--</span><span id="data"></span></div>
+      <div class="marca"><span class="logo">◈</span><span class="sigla">JARVIS</span><span class="sub">GOBBO · MARK I</span><span class="previa">PRÉVIA</span></div>
+      <button id="busca" class="busca" type="button"><span>⌕</span> Pergunte ou procure um comando <kbd>⌘K</kbd></button>
       <div class="acoes">
+        <span id="pillEstado" class="pill estado">● pronto</span>
         <span id="conexao" class="pill">conectando…</span>
-        <button id="bSent" class="btn off" title="Modo sentinela: fica ouvindo e responde quando você diz “Jarvis”">🛡 sentinela</button>
-        <button id="bVoz" class="btn" title="Ligar/desligar a voz do JARVIS">🔊 voz</button>
-        <a class="btn" href="index.html">abrir app ↗</a>
+        <button id="bSent" class="btn ico off" title="Modo sentinela: fica ouvindo e responde quando você diz “Jarvis”">🛡</button>
+        <button id="bVoz" class="btn ico" title="Ligar/silenciar a voz do JARVIS">🔊</button>
+        <a class="btn ico" href="index.html" title="Abrir o Gobbo Gestão">↗</a>
+        <div class="relogio"><span id="hora">--:--</span><span id="data"></span></div>
       </div>
     </header>
 
-    <section class="col esq">
-      <h2>Indicadores <small id="mesRef"></small></h2>
-      <div id="kpis" class="kpis"></div>
-      <h2>Alertas</h2>
-      <ul id="alertas" class="alertas"></ul>
-    </section>
+    <aside class="col esq">
+      <section class="card"><h3>Clima <small id="climaLocal"></small></h3><div id="wClima" class="clima"><span class="r">toque para ativar</span></div></section>
+      <section class="card"><h3>Caixa <small id="mesCx"></small></h3><div id="wCaixa" class="linhas"></div></section>
+      <section class="card"><h3>Logística <small id="mesRef"></small></h3><div id="kpis" class="linhas"></div></section>
+      <section class="card"><h3>Contas</h3><div id="wContas" class="linhas"></div></section>
+      <section class="card cresce"><h3>Alertas <small id="nAl"></small></h3><ul id="alertas" class="alertas"></ul></section>
+      <section class="card"><h3>Notícias do setor</h3><ul id="wNoticias" class="noticias"><li class="r">carregando…</li></ul></section>
+    </aside>
 
-    <section class="centro">
+    <main class="centro">
       <div class="planeta-box">
         <canvas id="planeta" aria-label="Toque no planeta para falar com o JARVIS"></canvas>
         <svg class="arcos" viewBox="0 0 400 400" aria-hidden="true">
           <circle class="arco g1" cx="200" cy="200" r="196"/>
           <circle class="arco g2" cx="200" cy="200" r="186"/>
-          <circle class="arco g3" cx="200" cy="200" r="176"/>
+          <path class="arco medida fundo" d="M 70 335 A 190 190 0 0 1 70 65"/>
+          <path id="arcoEsq" class="arco medida" d="M 70 335 A 190 190 0 0 1 70 65"/>
+          <path class="arco medida fundo" d="M 330 65 A 190 190 0 0 1 330 335"/>
+          <path id="arcoDir" class="arco medida" d="M 330 65 A 190 190 0 0 1 330 335"/>
         </svg>
-        <div class="estado-box"><div class="onda" id="onda"></div><div id="estado" class="rotulo">pronto</div></div>
-      </div>
-      <div class="chips" id="chips">
-        <span data-e="ouvindo">◉ ouvindo</span><span data-e="pensando">◉ pensando</span><span data-e="falando">◉ falando</span><span id="chipSent">◉ sentinela</span><span class="on-sempre">◉ aprendizado</span>
+        <div class="medidor m-esq"><small>AGENTES OK</small><b id="gAg">–</b></div>
+        <div class="medidor m-dir"><small>CONFERÊNCIA</small><b id="gConf">–</b></div>
+        <div id="briefing" class="briefing" hidden>
+          <header><span>Briefing · <b id="bHora"></b></span><button id="bFechar" type="button" title="Fechar">×</button></header>
+          <div id="bTitulo" class="b-titulo"></div>
+          <ul id="bItens"></ul>
+        </div>
+        <div class="estado-box"><div class="onda" id="onda"></div><div id="estado" class="rotulo">pronto</div><div class="sub-estado" id="subEstado"></div></div>
       </div>
       <div id="conversa" class="conversa" aria-live="polite"></div>
-      <form id="form" class="entrada" autocomplete="off">
-        <button type="button" id="bMic" class="mic" title="Falar">🎙</button>
-        <input id="texto" placeholder="Pergunte: resumo, caixa, fretes, contas, bônus, alertas…">
-        <button class="btn" type="submit">enviar</button>
-      </form>
       <div id="atalhos" class="atalhos"></div>
-      <nav class="modulos">
-        <a href="index.html#holding"><b>Holding</b><span>livro-caixa e sócios</span></a>
-        <a href="index.html#lancamentos"><b>Lançamentos</b><span>fretes e despesas</span></a>
-        <a href="index.html#kanban"><b>Contas</b><span>a pagar e acertos</span></a>
-        <a href="index.html#frota"><b>Frota</b><span>caminhões e manutenção</span></a>
-        <a href="index.html#relatorios"><b>Relatórios</b><span>semanas e resultados</span></a>
-      </nav>
-    </section>
+    </main>
 
-    <section class="col dir">
-      <h2>Agentes</h2>
-      <div id="agentes" class="agentes"></div>
-      <h2 class="mem-titulo">Aprendizado <small id="memCont"></small></h2>
-      <ul id="memoria" class="memoria"></ul>
-    </section>
+    <aside class="col dir">
+      <section class="card"><h3>Saúde da gestão</h3><div id="gauges" class="gauges"></div></section>
+      <section class="card"><h3>Agentes</h3><div id="agentes" class="agentes"></div></section>
+      <section class="card"><h3>Fila de tarefas <small id="filaCont"></small></h3><ul id="fila" class="fila"></ul></section>
+      <section class="card cresce"><h3>Aprendizado <small id="memCont"></small></h3><ul id="memoria" class="memoria"></ul></section>
+    </aside>
+
+    <footer class="dock">
+      <form id="form" class="entrada" autocomplete="off">
+        <span class="pt"></span>
+        <input id="texto" placeholder="Fale ou escreva para JARVIS…" enterkeyhint="send">
+        <button type="button" id="bMic" class="mic" title="Falar">🎙</button>
+        <button type="submit" class="enviar" title="Enviar">↑</button>
+      </form>
+      <nav class="modulos">
+        <a href="index.html#holding" title="Holding"><span>▦</span><b>Holding</b></a>
+        <a href="index.html#lancamentos" title="Lançamentos"><span>≡</span><b>Lançam.</b></a>
+        <a href="index.html#kanban" title="Contas"><span>▤</span><b>Contas</b></a>
+        <a href="index.html#frota" title="Frota"><span>⛟</span><b>Frota</b></a>
+        <a href="index.html#relatorios" title="Relatórios"><span>◔</span><b>Relat.</b></a>
+      </nav>
+    </footer>
   </div>
   <script type="module" src="js/jarvis.js"></script>
 </body>

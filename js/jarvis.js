@@ -10,7 +10,7 @@ const D = () => db.dados();
 const hoje = () => C.hojeISO();
 let vozLigada = localStorage.getItem("jarvis_voz") !== "0";
 const planeta = criarPlaneta($("planeta"));
-const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#96f5ff", pensando: "#5a96ff", falando: "#e8b214" };
+const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#96f5ff", pensando: "#5a96ff", falando: "#e8b214", mudo: "#ff5468" };
 let estadoAtual = "pronto";
 
 // ---------------- leitura dos dados ----------------
@@ -89,32 +89,97 @@ function agentes() {
 }
 
 // ---------------- desenho ----------------
+const pctN = (a, b) => (b ? Math.max(0, Math.min(1, a / b)) : 1);
+function saude() {
+  const d = D(), h = hoje(), ym = mesRef(), r = C.resumoMes(d, ym);
+  const movs = (d.movimentos || []).filter(m => m.data && m.data >= C.addDias(h, -30) && m.data <= h);
+  const abertas = (d.despesas || []).filter(x => x.status !== "pago");
+  const venc = abertas.filter(x => x.vencimento && x.vencimento < h);
+  let bon = []; try { bon = C.semanasBonus(d).filter(x => !x.futuro).slice(0, 12); } catch { bon = []; }
+  const sems = [...(d.semanas || [])].filter(s => s.fim < h).sort((a, b) => b.fim.localeCompare(a.fim)).slice(0, 4);
+  const rec = sems.reduce((t, s) => { const i = C.semanaInfo(d, s); return [t[0] + Math.min(i.recebido, i.base), t[1] + i.base]; }, [0, 0]);
+  const ag = agentes();
+  return {
+    conferencia: pctN(movs.filter(m => m.conferido_em).length, movs.length),
+    agentesOk: pctN(ag.filter(a => a.nivel === "ok").length, ag.length), agOk: ag.filter(a => a.nivel === "ok").length, agN: ag.length,
+    margem: Math.max(0, Math.min(1, r.margem)), margemReal: r.margem,
+    contasEmDia: pctN(abertas.length - venc.length, abertas.length),
+    bonus: pctN(bon.filter(x => !x.alerta && (x.valor === 0 || x.desp)).length, bon.length),
+    levissima: pctN(rec[0], rec[1]),
+  };
+}
+function gauge(rot, v, txt, cor) {
+  const c = 2 * Math.PI * 26;
+  return `<div class="gauge" title="${esc(rot)}"><svg viewBox="0 0 66 66"><circle class="fundo" cx="33" cy="33" r="26"/>
+    <circle class="val" cx="33" cy="33" r="26" stroke="${cor}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - v)).toFixed(1)}"/>
+    <text x="33" y="33">${esc(txt)}</text></svg><small>${esc(rot)}</small></div>`;
+}
+const corPct = v => (v >= .8 ? "#2ee6a6" : v >= .5 ? "#ffc24b" : "#ff5468");
+function medirArco(id, v) {
+  const el = $(id); if (!el) return;
+  const L = el.getTotalLength(); el.style.strokeDasharray = L; el.style.strokeDashoffset = L * (1 - v);
+}
+
 function desenhar() {
-  const ym = mesRef(), ymc = mesRef("caixa"), r = C.resumoMes(D(), ym), c = caixaMes(ymc);
-  const mc = ymc === ym ? "" : " · " + nomeMes(ymc);
-  $("mesRef").textContent = nomeMes(ym);
-  const k = (rot, v, det = "", cls = "") => `<div class="kpi ${cls}"><div class="r">${esc(rot)}</div><div class="v">${esc(v)}</div><div class="d">${esc(det)}</div></div>`;
-  $("kpis").innerHTML = [
-    k("Faturamento fretes", C.brl0(r.fat), `${r.nFretes} fretes`),
-    k("Margem logística", C.pct(r.margem), C.brl0(r.lucro), r.lucro < 0 ? "neg" : "pos"),
-    k("Entradas (todas)", C.brl0(c.ent), `${c.n} lançamentos${mc}`),
-    k("Saídas (todas)", C.brl0(c.sai), `resultado ${C.brl0(c.res)}${mc}`, c.res < 0 ? "neg" : ""),
-    k("A receber Levíssima", C.brl0(r.aReceber)),
-    k("Contas vencidas", C.brl0(r.vencidas), `próx. 7 dias: ${C.brl0(r.prox7)}`, r.vencidas > 0 ? "neg" : ""),
-  ].join("");
+  const ym = mesRef(), ymc = mesRef("caixa"), r = C.resumoMes(D(), ym), c = caixaMes(ymc), sd = saude();
+  $("mesRef").textContent = nomeMes(ym); $("mesCx").textContent = nomeMes(ymc);
+  const l = (rot, v, cls = "") => `<div class="linha ${cls}"><span class="r">${esc(rot)}</span><span class="v">${esc(v)}</span></div>`;
+  const barra = (v, neg) => `<div class="barra ${neg ? "neg" : ""}"><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i></div>`;
+  $("wCaixa").innerHTML = l("Resultado", C.brl0(c.res), "grande " + (c.res < 0 ? "neg" : "pos"))
+    + l("Entradas", C.brl0(c.ent)) + l("Saídas", C.brl0(c.sai)) + barra(c.ent ? c.sai / c.ent : 1, c.sai > c.ent);
+  $("kpis").innerHTML = l("Faturamento", C.brl0(r.fat), "grande") + l("Fretes", String(r.nFretes))
+    + l("Margem", C.pct(r.margem), r.lucro < 0 ? "neg" : "pos") + l("A receber Levíssima", C.brl0(r.aReceber));
+  $("wContas").innerHTML = l("Vencidas", C.brl0(r.vencidas), r.vencidas > 0 ? "neg" : "pos") + l("Próx. 7 dias", C.brl0(r.prox7))
+    + l("Total em aberto", C.brl0(r.aPagar));
   const al = C.alertas(D());
-  $("alertas").innerHTML = al.length ? al.slice(0, 12).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join("")
+  $("nAl").textContent = al.length ? `(${al.length})` : "";
+  $("alertas").innerHTML = al.length ? al.slice(0, 14).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join("")
     : `<li class="vazio">Tudo em ordem. Nenhum alerta.</li>`;
+  // medidores em volta do planeta
+  $("gAg").textContent = `${sd.agOk}/${sd.agN}`; $("gConf").textContent = Math.round(sd.conferencia * 100) + "%";
+  medirArco("arcoEsq", sd.agentesOk); medirArco("arcoDir", sd.conferencia);
+  $("gauges").innerHTML = [
+    gauge("Margem", sd.margem, C.pct(sd.margemReal).replace(",0", ""), corPct(sd.margem * 5)),
+    gauge("Contas em dia", sd.contasEmDia, Math.round(sd.contasEmDia * 100) + "%", corPct(sd.contasEmDia)),
+    gauge("Bônus ok", sd.bonus, Math.round(sd.bonus * 100) + "%", corPct(sd.bonus)),
+    gauge("Levíssima paga", sd.levissima, Math.round(sd.levissima * 100) + "%", corPct(sd.levissima)),
+  ].join("");
   planeta.setAgentes(agentes());
   const mem = memoria();
   $("memCont").textContent = mem.length ? `(${mem.length})` : "";
-  $("memoria").innerHTML = mem.length ? mem.slice(-5).reverse().map(m => `<li>${esc(m.texto)}<small>${C.dataBR(m.em)}</small></li>`).join("")
+  $("memoria").innerHTML = mem.length ? mem.slice(-6).reverse().map(m => `<li>${esc(m.texto)}<small>${C.dataBR(m.em)}</small></li>`).join("")
     : `<li class="vazio">Diga “Jarvis, aprenda que …” para me ensinar algo.</li>`;
-  $("agentes").innerHTML = agentes().map(a => `<div class="agente ${a.nivel}" data-id="${a.id}"><span class="luz"></span>
+  $("agentes").innerHTML = agentes().map(a => `<div class="agente ${a.nivel}" data-id="${a.id}" title="${esc(a.st)}"><span class="luz"></span>
     <span class="nome">${esc(a.nome)}</span><span class="st">${esc(a.st)}</span></div>`).join("");
   document.querySelectorAll(".agente").forEach(el => el.onclick = () => {
     const a = agentes().find(x => x.id === el.dataset.id); if (a) responder(a.fala, `Status: ${a.nome}`);
   });
+  desenharFila();
+  subEstado();
+}
+let perguntasHoje = 0;
+function subEstado() {
+  const sd = saude();
+  $("subEstado").textContent = `${perguntasHoje} pergunta(s) · ${memoria().length} lembrança(s) · ${sd.agOk}/${sd.agN} agentes ok`;
+}
+
+// briefing: cartão que abre no topo do planeta (como no início do dia)
+function briefing() {
+  const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok"), al = C.alertas(D()).filter(a => a.nivel === "alto");
+  $("bHora").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  $("bTitulo").textContent = probl.length ? `${saudacao()}, André. ${probl.length} área(s) pedem atenção` : `${saudacao()}, André. O dia está em ordem`;
+  const itens = [...probl.slice(0, 4).map(a => `${a.nome}: ${a.st}`), ...al.slice(0, 2).map(a => a.texto)];
+  $("bItens").innerHTML = (itens.length ? itens : ["Nenhuma pendência importante agora."]).map(t => `<li>${esc(t)}</li>`).join("");
+  $("briefing").hidden = false;
+}
+
+// checkup: varredura de todas as áreas, como um diagnóstico do sistema
+function checkup() {
+  const ag = agentes(), ok = ag.filter(a => a.nivel === "ok"), aten = ag.filter(a => a.nivel !== "ok");
+  const sd = saude();
+  return `Checkup completo: ${ag.length} áreas verificadas, ${ok.length} em ordem e ${aten.length} com atenção.\n`
+    + aten.map(a => `• ${a.nome}: ${a.st}`).join("\n")
+    + `\nConferência dos lançamentos (30 dias): ${Math.round(sd.conferencia * 100)}%. Contas em dia: ${Math.round(sd.contasEmDia * 100)}%.`;
 }
 
 // ---------------- conversa ----------------
@@ -171,6 +236,83 @@ function lembrar(txt) { // fatos ensinados que combinam com a pergunta
     .sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.m.texto);
 }
 
+// ---------------- clima (Open-Meteo: só recebe a localização, nenhum dado da empresa) ----------------
+const TEMPO = { 0: "céu limpo", 1: "poucas nuvens", 2: "parcialmente nublado", 3: "nublado", 45: "neblina", 48: "neblina", 51: "garoa", 53: "garoa", 55: "garoa forte",
+  61: "chuva fraca", 63: "chuva", 65: "chuva forte", 80: "pancadas de chuva", 81: "pancadas de chuva", 82: "temporal", 95: "trovoadas", 96: "trovoadas com granizo", 99: "trovoadas com granizo" };
+let clima = null;
+function localSalvo() { try { return JSON.parse(localStorage.getItem("jarvis_local") || "null"); } catch { return null; } }
+function pegarPosicao() {
+  return new Promise(ok => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, nome: "sua localização" }), () => ok(null), { timeout: 8000, maximumAge: 3600000 });
+  });
+}
+async function carregarClima(pedirPosicao = false) {
+  let loc = localSalvo();
+  if (!loc && pedirPosicao) { loc = await pegarPosicao(); if (loc) localStorage.setItem("jarvis_local", JSON.stringify(loc)); }
+  if (!loc) return null;
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=1`;
+  const j = await (await fetch(u)).json();
+  clima = { local: loc.nome, temp: Math.round(j.current.temperature_2m), cod: j.current.weather_code, vento: Math.round(j.current.wind_speed_10m),
+    umid: j.current.relative_humidity_2m, max: Math.round(j.daily.temperature_2m_max[0]), min: Math.round(j.daily.temperature_2m_min[0]),
+    chuva: j.daily.precipitation_probability_max[0], codDia: j.daily.weather_code[0] };
+  $("climaLocal").textContent = loc.nome === "sua localização" ? "" : loc.nome;
+  $("wClima").innerHTML = `<span class="temp">${clima.temp}°</span><span class="det"><b>${esc(TEMPO[clima.cod] || "—")}</b>
+    <span>máx ${clima.max}° · mín ${clima.min}°</span><span>chuva ${clima.chuva}% · vento ${clima.vento} km/h</span></span>`;
+  return clima;
+}
+async function definirCidade(nome) {
+  const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(nome)}&count=1&language=pt&country=BR`)).json();
+  const r = j.results?.[0];
+  if (!r) return `Não encontrei a cidade “${nome}”.`;
+  localStorage.setItem("jarvis_local", JSON.stringify({ lat: r.latitude, lon: r.longitude, nome: r.name }));
+  const c = await carregarClima();
+  return `Pronto, vou usar ${r.name}${r.admin1 ? " – " + r.admin1 : ""} para o clima. Agora: ${c.temp}°, ${TEMPO[c.cod] || ""}.`;
+}
+const falaClima = c => c ? `Em ${c.local === "sua localização" ? "sua região" : c.local}: ${c.temp} graus agora, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva.`
+  : "Ainda não sei sua cidade. Diga “Jarvis, minha cidade é …” ou toque no quadro do clima para usar a localização.";
+
+// ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
+let noticias = null;
+async function carregarNoticias() {
+  try {
+    const cli = await db.supabase();
+    const { data, error } = await cli.functions.invoke("jarvis-bomdia");
+    if (error) throw error;
+    noticias = data.temas || [];
+  } catch { noticias = []; }
+  const itens = noticias.flatMap(t => t.itens.slice(0, 2).map(i => ({ ...i, tema: t.tema })));
+  $("wNoticias").innerHTML = itens.length ? itens.slice(0, 8).map(i => `<li><small>${esc(i.tema)} · ${esc(i.fonte)}</small><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.titulo)}</a></li>`).join("")
+    : `<li class="r">Não consegui buscar as notícias agora.</li>`;
+  return noticias;
+}
+
+async function bomDia() {
+  const [c, n] = await Promise.all([clima || carregarClima(true).catch(() => null), noticias || carregarNoticias()]);
+  const pegar = tema => (n.find(t => t.tema === tema)?.itens || []).slice(0, 2).map(i => i.titulo);
+  const manchetes = [...pegar("Transporte e logística"), ...pegar("Diesel e combustíveis"), ...pegar("Economia").slice(0, 1), ...pegar("Mundo").slice(0, 1)];
+  briefing();
+  return `${resumoGeral()}\n\n${falaClima(c)}`
+    + (manchetes.length ? `\n\nPrincipais notícias para o seu negócio:\n` + manchetes.map(t => "• " + t).join("\n") : "")
+    + (pendentesFila().length ? `\n\nFila: ${pendentesFila().length} tarefa(s) aguardando o Claude.` : "");
+}
+
+// ---------------- fila de tarefas: o JARVIS anota, o Claude executa (rotina agendada) ----------------
+const pendentesFila = () => (D().jarvis_tarefas || []).filter(x => x.status === "nova" || x.status === "em_andamento");
+async function novaTarefa(tipo, texto) {
+  texto = texto.trim();
+  if (texto.length < 4) return "Qual é a tarefa? Diga, por exemplo: “Jarvis, tarefa: conferir os abastecimentos da semana”.";
+  await db.salvar("jarvis_tarefas", { tipo, texto, status: "nova", destino: "claude" });
+  return `${tipo === "melhoria" ? "Melhoria" : "Tarefa"} anotada e enviada ao Claude: “${texto}”. Acompanhe na fila de tarefas.`;
+}
+function desenharFila() {
+  const l = [...(D().jarvis_tarefas || [])].sort((a, b) => (b.criado_em || "").localeCompare(a.criado_em || ""));
+  const nomes = { nova: "aguardando", em_andamento: "em andamento", feita: "feita", recusada: "não feita" };
+  $("filaCont").textContent = pendentesFila().length ? `(${pendentesFila().length})` : "";
+  $("fila").innerHTML = l.length ? l.slice(0, 6).map(t => `<li class="${t.status}" title="${esc(t.resposta || "")}">${esc(t.texto)}<small>${t.tipo} · ${nomes[t.status] || t.status}${t.resposta ? " · " + esc(t.resposta.slice(0, 80)) : ""}</small></li>`).join("")
+    : `<li class="r">Diga “Jarvis, tarefa: …” ou “Jarvis, melhoria: …”.</li>`;
+}
+
 // Entende várias perguntas na mesma frase ("faturamento e bônus") e responde cada uma.
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
@@ -183,6 +325,20 @@ function interpretar(txt) {
     const m = memoria();
     return m.length ? `Aprendi ${m.length} coisa(s) com você:\n` + m.slice(-8).map(x => "• " + x.texto).join("\n") : "Ainda não aprendi nada. Diga “Jarvis, aprenda que …” para me ensinar.";
   }
+  const tf = txt.match(/^\s*(?:jarvis[\s,]*)?(nova tarefa|tarefa|crie uma tarefa|criar tarefa|melhoria|sugest[aã]o de melhoria|pe[cç]a (?:ao|pro|para o) claude|pede (?:ao|pro|para o) claude)[\s:,-]+(.+)$/i);
+  if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
+  if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
+    const p = pendentesFila();
+    return p.length ? `${p.length} tarefa(s) na fila do Claude:\n` + p.map(x => "• " + x.texto).join("\n") : "A fila está vazia. Tudo que você pediu já foi tratado.";
+  }
+  const cid = txt.match(/minha cidade (?:e|é)\s+(.+)$/i);
+  if (cid) return definirCidade(cid[1].replace(/[.!?]$/, ""));
+  if (/^\s*(jarvis[\s,]*)?(bom dia|boa tarde|boa noite)\b/.test(t) || /(briefing do dia|resumo da manha)/.test(t)) return bomDia();
+  if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return (clima ? Promise.resolve(clima) : carregarClima(true)).then(falaClima).catch(() => falaClima(null));
+  if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
+    const it = n.flatMap(x => x.itens.slice(0, 2).map(i => i.titulo)); return it.length ? "Manchetes de hoje:\n" + it.slice(0, 8).map(x => "• " + x).join("\n") : "Não consegui buscar as notícias agora."; });
+  if (/(checkup|check-up|varredura|diagnostico|verifica tudo|verificar tudo)/.test(t)) return checkup();
+  if (/(briefing)/.test(t)) { briefing(); return resumoGeral(); }
   const temas = [
     [/(alerta|aviso|problema)/, () => { const al = C.alertas(D()); return al.length ? `${al.length} alerta(s). ` + al.slice(0, 5).map(a => a.texto).join(". ") + "." : "Nenhum alerta no momento."; }],
     [/(frete|faturamento|faturou|margem|lucro)/, () => { const r = C.resumoMes(D(), ym);
@@ -210,11 +366,12 @@ function interpretar(txt) {
 // ---------------- voz ----------------
 function estado(e) {
   estadoAtual = e;
-  planeta.setEstado(e);
-  document.documentElement.style.setProperty("--cor-estado", COR_ESTADO[e] || COR_ESTADO.pronto);
+  const vis = e === "pronto" && !vozLigada ? "mudo" : e; // silenciado = vermelho
+  planeta.setEstado(vis);
+  document.documentElement.style.setProperty("--cor-estado", COR_ESTADO[vis] || COR_ESTADO.pronto);
   $("bMic").classList.toggle("on", e === "ouvindo");
-  $("estado").textContent = { ouvindo: "ouvindo", falando: "falando", pensando: "pensando", pronto: sentinela ? "sentinela" : "pronto" }[e] || e;
-  document.querySelectorAll("#chips [data-e]").forEach(c => c.classList.toggle("on", c.dataset.e === e));
+  const nome = { ouvindo: "ouvindo", falando: "respondendo", pensando: "processando", mudo: "silenciado", pronto: sentinela ? "sentinela" : "pronto" }[vis] || vis;
+  $("estado").textContent = nome; $("pillEstado").textContent = "● " + nome;
 }
 // barras da onda sob o planeta (seguem o nível da voz)
 let nivelOnda = 0;
@@ -312,16 +469,16 @@ function pausarSentinela() { sentPausada = true; if (recSent) { try { recSent.ab
 function retomarSentinela() { sentPausada = false; if (sentinela) setTimeout(iniciarSentinela, 500); }
 function alternarSentinela(liga) {
   sentinela = liga;
-  $("bSent").classList.toggle("off", !liga); $("chipSent").classList.toggle("on", liga);
+  $("bSent").classList.toggle("off", !liga);
   if (liga) { sentPausada = false; iniciarSentinela(); responder("Modo sentinela ativado. Diga “Jarvis” e a sua pergunta."); }
   else { pausarSentinela(); estado("pronto"); }
 }
 
 function enviar(txt) {
   txt = (txt || "").trim(); if (!txt) return;
-  $("texto").value = "";
+  $("texto").value = ""; perguntasHoje++;
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => responder(r, txt))
+    .then(r => { responder(r, txt); subEstado(); })
     .catch(e => responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt));
 }
 
@@ -338,7 +495,8 @@ async function iniciar() {
   relogio(); setInterval(relogio, 15000);
   $("bVoz").classList.toggle("off", !vozLigada);
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
-    $("bVoz").classList.toggle("off", !vozLigada); if (!vozLigada && "speechSynthesis" in window) speechSynthesis.cancel(); };
+    $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
+    if (!vozLigada && "speechSynthesis" in window) speechSynthesis.cancel(); estado(estadoAtual); };
   $("bMic").onclick = ouvir;
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
@@ -347,9 +505,14 @@ async function iniciar() {
     if (a) responder(a.fala, `Status: ${a.nome}`); else ouvir();
   };
   $("bSent").onclick = () => alternarSentinela(!sentinela);
+  $("bFechar").onclick = e => { e.stopPropagation(); $("briefing").hidden = true; };
+  $("briefing").onclick = e => e.stopPropagation();
+  $("busca").onclick = () => $("texto").focus();
+  $("wClima").onclick = () => carregarClima(true).then(c => { if (!c) responder(falaClima(null)); }).catch(() => {});
+  document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("texto").focus(); } });
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
-  $("atalhos").innerHTML = ["Resumo do dia", "O que você aprendeu?", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
+  $("atalhos").innerHTML = ["Bom dia", "Checkup", "Notícias", "O que você aprendeu?", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
 
@@ -377,5 +540,8 @@ async function iniciar() {
   desenhar();
   db.aoMudar(() => desenhar());
   msg(resumoGeral(), "j"); // fala só depois de um toque (o navegador bloqueia voz automática)
+  briefing();
+  carregarClima(false).catch(() => {});
+  carregarNoticias();
 }
 iniciar();
