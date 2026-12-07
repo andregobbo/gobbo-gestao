@@ -53,7 +53,7 @@ function tela() {
   el = document.createElement("div");
   el.id = "trava"; el.className = "trava"; el.hidden = true;
   el.innerHTML = `<div class="trava-box">
-      <div class="trava-logo">◈</div>
+      <img class="trava-logo-img" src="icons/jarvis-192.png" alt="">
       <div class="trava-tit">J.A.R.V.I.S.</div>
       <div class="trava-sub" id="travaSub"></div>
       <button type="button" class="trava-btn" id="travaBtn"></button>

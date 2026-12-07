@@ -1,6 +1,6 @@
 {
-  "name": "J.A.R.V.I.S. · Gobbo",
-  "short_name": "JARVIS",
+  "name": "JARVIS Gobbo",
+  "short_name": "JARVIS Gobbo",
   "description": "JARVIS: assistente e central de comando da Gobbo Investimentos — gestão, voz, segurança e o Gobbo Gestão.",
   "start_url": "jarvis.html",
   "scope": "./",

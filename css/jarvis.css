@@ -204,6 +204,8 @@ button { font: inherit; }
 .carregando .col, .carregando .dock { opacity: .3; pointer-events: none; }
 .aviso-tela { margin: 20vh auto; max-width: 420px; text-align: center; color: var(--fraco); }
 
+.logo-img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 0 12px rgba(0, 229, 255, .45); }
+
 /* ---------- trava biométrica ---------- */
 .trava { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(circle at 50% 42%, rgba(0, 229, 255, .10), transparent 55%), rgba(3, 6, 12, .97);
@@ -213,6 +215,8 @@ html.travado .hud { filter: blur(14px); pointer-events: none; }
 .trava-box { text-align: center; padding: 28px; max-width: 340px; }
 .trava-logo { font-size: 54px; color: var(--ciano); text-shadow: 0 0 28px rgba(0, 229, 255, .7); animation: travaPulso 2.4s ease-in-out infinite; }
 @keyframes travaPulso { 50% { opacity: .55; transform: scale(.94); } }
+.trava-logo-img { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 0 34px rgba(0, 229, 255, .45); animation: travaPulso 2.4s ease-in-out infinite; }
+.trava.vermelha .trava-logo-img { filter: hue-rotate(160deg) saturate(1.6); box-shadow: 0 0 34px rgba(255, 84, 104, .6); }
 .trava-tit { font: 600 22px var(--mono); letter-spacing: .4em; margin: 10px 0 6px; color: var(--ciano2); }
 .trava-sub { color: var(--fraco); font-size: 13px; margin-bottom: 22px; }
 .trava-btn { background: var(--ciano); color: #021018; border: 0; border-radius: 12px; padding: 13px 22px; font-weight: 700; font-size: 15px; cursor: pointer; min-width: 240px; }

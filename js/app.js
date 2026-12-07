@@ -1523,7 +1523,7 @@ window.addEventListener("hashchange", render);
 
 // ---------------- entrada ----------------
 function telaLogin(msg = "") {
-  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>Acesso exclusivo</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis-512.png" alt=""><b>J.A.R.V.I.S.</b><small>JARVIS Gobbo</small></div><h2>Acesso exclusivo</h2>
     <form id="fLogin"><div class="fld"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div class="fld"><label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required minlength="6"></div>
     <div class="fld hidden" id="nomeBox"><label for="nm">Seu nome</label><input id="nm" autocomplete="name"></div>
@@ -1563,7 +1563,7 @@ const traduzErro = m => (/Invalid login/i.test(m) ? "E-mail ou senha incorretos.
   : /Database error saving new user|não autorizado/i.test(m) ? "Cadastro não autorizado. O acesso é exclusivo dos sócios da Gobbo Investimentos." : m);
 
 function telaSemBanco() {
-  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>Banco de dados ainda não configurado</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis-512.png" alt=""><b>J.A.R.V.I.S.</b><small>JARVIS Gobbo</small></div><h2>Banco de dados ainda não configurado</h2>
     <p class="note" style="text-align:left">O projeto Supabase está conectado, mas as tabelas ainda não foram criadas. No Supabase, abra <b>SQL Editor</b> e rode
     <b>supabase/schema.sql</b> (e depois <b>seed.sql</b> para carregar setembro).</p>
     <button class="btn pri" id="demo">Abrir demonstração</button><button class="btn" style="margin-top:8px" id="again">Tentar novamente</button></div></div>`;
@@ -1577,7 +1577,7 @@ const perfilSalvo = () => { try { return JSON.parse(localStorage.getItem("gobbo_
 window.addEventListener("error", ev => db.registrarErro("tela", ev.error || ev.message, VERSAO));
 window.addEventListener("unhandledrejection", ev => db.registrarErro("promessa", ev.reason, VERSAO));
 function telaErro(titulo, e, podeCopia) {
-  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>${esc(titulo)}</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis-512.png" alt=""><b>J.A.R.V.I.S.</b><small>JARVIS Gobbo</small></div><h2>${esc(titulo)}</h2>
     <p class="note" style="text-align:left">${esc(e?.message || String(e))}</p>
     <button class="btn pri" id="again">Tentar novamente</button>
     ${podeCopia ? `<button class="btn" style="margin-top:8px" id="copia">Abrir últimos dados salvos neste aparelho</button>` : ""}
