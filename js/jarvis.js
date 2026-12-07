@@ -12,6 +12,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const D = () => db.dados();
 const hoje = () => C.hojeISO();
 let vozLigada = localStorage.getItem("jarvis_voz") !== "0";
+// pediu falando → responde falando (e escreve na conversa); pediu digitando → responde só por escrito
+let porVoz = false;
 const planeta = criarPlaneta($("planeta"));
 const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#96f5ff", pensando: "#5a96ff", falando: "#e8b214", mudo: "#ff5468" };
 let estadoAtual = "pronto";
@@ -265,7 +267,7 @@ function msg(texto, quem) {
 function responder(texto, pergunta) {
   if (pergunta) msg(pergunta, "u");
   estado("pensando");
-  setTimeout(() => { msg(texto, "j"); if (!falar(texto)) estado("pronto"); }, pergunta ? 650 : 250);
+  setTimeout(() => { msg(texto, "j"); if (!porVoz || !falar(texto)) estado("pronto"); }, pergunta ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -680,6 +682,7 @@ function alternarSentinela(liga) {
 let escutarDepois = false, conversaNova = false;
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
+  porVoz = !!op.voz; if ("speechSynthesis" in window) speechSynthesis.cancel(); // nova pergunta interrompe a fala anterior
   $("texto").value = "";
   if (trava.emIntruso()) return;
   // 1º: código de coação / liberação / emergência (funciona mesmo sem biometria; a resposta não denuncia nada)
@@ -727,7 +730,7 @@ function telaAviso(html) { document.body.innerHTML = `<div class="aviso-tela">${
 
 async function iniciar() {
   relogio(); setInterval(relogio, 15000);
-  $("bVoz").classList.toggle("off", !vozLigada);
+  $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
     if (!vozLigada && "speechSynthesis" in window) speechSynthesis.cancel(); estado(estadoAtual); };
