@@ -117,7 +117,7 @@ function sairIntruso() {
 async function telaIntruso() {
   for (;;) {
     falhas = 0;
-    const ok = await pedir({ titulo: "ACESSO NEGADO. Este JARVIS é exclusivo do senhor André. Tentativa registrada.", botao: `Sou o André · ${nomeBio()}` });
+    const ok = await pedir({ titulo: "ACESSO NEGADO. Este JARVIS é exclusivo do André. Tentativa registrada.", botao: `Sou o André · ${nomeBio()}` });
     if (ok) { cfg.registrar?.("liberado", "biometria confirmada após modo intruso").catch?.(() => {}); sairIntruso(); return; }
     cfg.registrar?.("negado", "falhou na tela do intruso").catch?.(() => {});
   }
@@ -131,7 +131,7 @@ export async function exigir(opts = {}) {
   if (sessionStorage.getItem(K_INTRUSO)) { entrarIntruso("reabriu no modo intruso"); await telaIntruso(); return { biometria: true }; }
   for (;;) {
     const novo = !configurada();
-    const ok = await pedir({ titulo: novo ? `Proteja o JARVIS com ${nomeBio()} neste aparelho. Só o senhor terá acesso.` : "Acesso exclusivo. Identifique-se.",
+    const ok = await pedir({ titulo: novo ? `Proteja o JARVIS com ${nomeBio()} neste aparelho. Só você terá acesso.` : "Acesso exclusivo. Identifique-se.",
       botao: novo ? `Ativar ${nomeBio()}` : `Desbloquear com ${nomeBio()}`, auto: !novo && !ehIOS });
     if (ok) return { biometria: true };
     if (configurada()) { entrarIntruso("falhou ao abrir"); await telaIntruso(); return { biometria: true }; }
@@ -147,7 +147,7 @@ export async function confirmarPedido(resumo = "") {
   if (emIntruso() || aberto) return false;   // tela de trava já aberta: nada passa por trás dela
   if (verificadoAgora()) { ultimaVerif = Date.now(); return true; }
   falhas = 0;
-  const ok = await pedir({ titulo: `Confirme que é o senhor para: “${String(resumo).slice(0, 80)}”`, botao: `Confirmar com ${nomeBio()}`, cancelavel: true, auto: true });
+  const ok = await pedir({ titulo: `Confirme que é você, André, para: “${String(resumo).slice(0, 80)}”`, botao: `Confirmar com ${nomeBio()}`, cancelavel: true, auto: true });
   if (ok) return true;
   if (falhas >= MAX_FALHAS) {
     entrarIntruso("biometria falhou num pedido: " + String(resumo).slice(0, 120));

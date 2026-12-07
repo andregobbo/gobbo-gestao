@@ -64,18 +64,18 @@ export async function verificarFala(texto) {
     if (emCoacao() && await contem(texto, cod.liberacao, cod.sal)) {
       localStorage.removeItem(K_COACAO); registrarAlerta("liberado", "código de liberação dito");
       ctx.aoLiberar?.();
-      return { tratado: true, resposta: "Entendido, senhor. Tudo normalizado. Os registros do alerta ficaram guardados." };
+      return { tratado: true, resposta: "Entendido, André. Tudo normalizado. Os registros do alerta ficaram guardados." };
     }
     if (!emCoacao() && await contem(texto, cod.coacao, cod.sal)) {
       localStorage.setItem(K_COACAO, "1");
       registrarAlerta("coacao", "código de coação dito");
       vigiarPosicao(); ctx.aoCoacao?.();
-      return { tratado: true, resposta: "Pois não, senhor. Estou à disposição." }; // resposta neutra: nada denuncia o alerta
+      return { tratado: true, resposta: "Pois não, André. Estou à disposição." }; // resposta neutra: nada denuncia o alerta
     }
   }
   if (/\b(emergencia|socorro|estou sendo (assaltado|sequestrado|roubado|ameacado)|chame a policia|ligue para a policia|ligue 190)\b/.test(semAc(texto))) {
     emergencia("pedido de emergência: " + texto);
-    return { tratado: true, resposta: "Alerta de emergência acionado, senhor. Na tela: ligar 190 ou avisar seus contatos com a sua localização." };
+    return { tratado: true, resposta: "Alerta de emergência acionado, André. Na tela: ligar 190 ou avisar seus contatos com a sua localização." };
   }
   return { tratado: false };
 }
@@ -88,7 +88,7 @@ export async function emergencia(detalhe) {
   el.hidden = false;
   el.innerHTML = `<div class="em-box"><div class="em-tit">⚠ EMERGÊNCIA</div><div class="em-sub">Obtendo sua localização…</div><div class="em-acoes"><a class="em-btn forte" href="tel:190">Ligar 190 · Polícia</a></div>
     <button type="button" class="trava-link" id="emFechar">fechar (estou bem)</button></div>`;
-  el.querySelector("#emFechar").onclick = () => { el.hidden = true; registrarAlerta("liberado", "emergência encerrada pelo senhor"); };
+  el.querySelector("#emFechar").onclick = () => { el.hidden = true; registrarAlerta("liberado", "emergência encerrada pelo André"); };
   const c = await registrarAlerta("emergencia", detalhe);
   const msg = `ALERTA do André Gobbo: preciso de ajuda.${c ? " Minha localização: " + mapa(c) : ""}`;
   const sms = tel => `sms:${tel}${/iP(hone|ad)/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(msg)}`;
@@ -103,24 +103,24 @@ export async function emergencia(detalhe) {
 function perguntar(t) { const v = window.prompt(t); return v == null ? null : v.trim(); }
 export async function configurarCodigos() {
   const c1 = perguntar("Código de COAÇÃO (frase de 2 a 6 palavras que pareça natural, ex.: “confere o estoque de lona azul”). Ninguém verá esta frase:");
-  if (!c1) return "Configuração cancelada, senhor.";
+  if (!c1) return "Configuração cancelada, André.";
   if (perguntar("Repita o código de coação:") !== c1) return "Os códigos não conferem. Nada foi alterado.";
   const l1 = perguntar("Código de LIBERAÇÃO (outra frase, para encerrar o alerta quando estiver seguro):");
   if (!l1 || semAc(l1) === semAc(c1)) return "Código de liberação inválido. Nada foi alterado.";
   if (perguntar("Repita o código de liberação:") !== l1) return "Os códigos não conferem. Nada foi alterado.";
   const nc = palavras(c1).length, nl = palavras(l1).length;
-  if (nc < 2 || nl < 2) return "Use pelo menos 2 palavras em cada código, senhor.";
+  if (nc < 2 || nl < 2) return "Use pelo menos 2 palavras em cada código, André.";
   const sal = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, "0")).join("");
   await gravarNota(CH_CODIGOS, { sal, coacao: { n: nc, h: await resumo(c1, sal) }, liberacao: { n: nl, h: await resumo(l1, sal) }, em: new Date().toISOString() });
-  return "Códigos gravados, senhor. Guardei apenas uma impressão criptográfica: nem no banco a frase aparece.";
+  return "Códigos gravados, André. Guardei apenas uma impressão criptográfica: nem no banco a frase aparece.";
 }
 export async function adicionarContato() {
-  const nome = perguntar("Nome do contato de emergência:"); if (!nome) return "Cancelado, senhor.";
+  const nome = perguntar("Nome do contato de emergência:"); if (!nome) return "Cancelado, André.";
   const tel = (perguntar(`Celular de ${nome} com DDD (ex.: +55 11 99999-9999):`) || "").replace(/[^\d+]/g, "");
   if (tel.replace(/\D/g, "").length < 10) return "Número inválido. Nada foi gravado.";
   const lista = contatos().filter(x => x.tel !== tel); lista.push({ nome, tel: tel.startsWith("+") ? tel : "+55" + tel });
   await gravarNota(CH_CONTATOS, lista);
-  return `${nome} cadastrado como contato de emergência, senhor. São ${lista.length} contato(s).`;
+  return `${nome} cadastrado como contato de emergência, André. São ${lista.length} contato(s).`;
 }
 export function estadoSeguranca() {
   const c = codigos();

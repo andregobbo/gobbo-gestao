@@ -236,7 +236,7 @@ function subEstado() {
 function briefing() {
   const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok"), al = C.alertas(D()).filter(a => a.nivel === "alto");
   $("bHora").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  $("bTitulo").textContent = probl.length ? `${saudacao()}, senhor. ${probl.length} área(s) pedem atenção` : `${saudacao()}, senhor. O dia está em ordem`;
+  $("bTitulo").textContent = probl.length ? `${saudacao()}, André. ${probl.length} área(s) pedem atenção` : `${saudacao()}, André. O dia está em ordem`;
   const itens = [...probl.slice(0, 4).map(a => `${a.nome}: ${a.st}`), ...al.slice(0, 2).map(a => a.texto)];
   $("bItens").innerHTML = (itens.length ? itens : ["Nenhuma pendência importante agora."]).map(t => `<li>${esc(t)}</li>`).join("");
   $("briefing").hidden = false;
@@ -275,7 +275,7 @@ function saudacao() {
 function resumoGeral() {
   const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok");
   const ym = mesRef(), r = C.resumoMes(D(), ym);
-  return `${saudacao()}, senhor. ${nomeMes(ym)}: ${r.nFretes} fretes, faturamento de ${C.brl(r.fat)}. `
+  return `${saudacao()}, André. ${nomeMes(ym)}: ${r.nFretes} fretes, faturamento de ${C.brl(r.fat)}. `
     + (probl.length ? `${probl.length} área(s) pedem atenção: ` + probl.map(a => a.nome).join(", ") + ". Toque num agente para detalhes."
       : "Todas as áreas estão em ordem.");
 }
@@ -372,7 +372,7 @@ async function bomDia(completo = true) {
   briefing();
   const ag = agentes(), probl = ag.filter(a => a.nivel !== "ok");
   const h = hoje(), prox = eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 1) && !e.feito);
-  const partes = [`${saudacao()}, senhor.`, falaClima(c)];
+  const partes = [`${saudacao()}, André.`, falaClima(c)];
   if (manchetes.length) partes.push((completo ? "Principais notícias para o seu negócio:\n" : "Atualização das notícias:\n") + manchetes.map(t => "• " + t + ".").join("\n"));
   if (prox.length) partes.push(`Para hoje e amanhã: ` + prox.slice(0, 4).map(e => e.texto + (e.valor ? " – " + C.brl(e.valor) : "")).join("; ") + ".");
   const mf = metaFaturamento(), fatMes = C.resumoMes(D(), mesRef()).fat;
@@ -385,9 +385,9 @@ async function bomDia(completo = true) {
 async function saudar() {
   const k = `jarvis_saud_${hoje()}_${periodo()}`;
   if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); return bomDia(periodo() === "manha"); }
-  return `${saudacao()}, senhor. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
+  return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
-const chamado = () => conversaNova && trava.configurada() ? `Pois não, senhor. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, senhor. ${AJUDA}`;
+const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, André. ${AJUDA}`;
 
 // ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
 const hist = [];
@@ -398,14 +398,14 @@ function contextoGestao() {
     "Agentes: " + agentes().map(a => `${a.nome} (${a.nivel}): ${a.fala}`).join(" | "),
     "Alertas: " + (C.alertas(D()).slice(0, 8).map(a => a.texto).join("; ") || "nenhum"),
     "Próximos 7 dias: " + (eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 7) && !e.feito).slice(0, 10).map(e => `${C.dataBR(e.data)} ${e.texto}${e.valor ? " " + C.brl(e.valor) : ""}`).join("; ") || "nada"),
-    "O que o senhor me ensinou: " + (memoria().slice(-15).map(m => m.texto).join("; ") || "nada"),
+    "O que o André me ensinou: " + (memoria().slice(-15).map(m => m.texto).join("; ") || "nada"),
     "Fila do Claude: " + (pendentesFila().map(x => x.texto).join("; ") || "vazia"),
     clima ? "Clima: " + falaClima(clima) : "",
   ];
   return linhas.filter(Boolean).join("\n");
 }
 async function cerebro(txt) {
-  if (db.getModo() === "demo") return "Senhor, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
+  if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
     const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: {
@@ -414,14 +414,14 @@ async function cerebro(txt) {
     if (error) throw error;
     if (data?.semChave) {
       await novaTarefa("tarefa", txt);
-      return "Senhor, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas.";
+      return "André, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas.";
     }
     if (data?.erro) throw new Error(data.erro);
     if (data?.tarefas?.length) db.recarregar?.().catch(() => {});
     const dom = data.checagem?.dominios?.length ? data.checagem.dominios : (data.fontes || []).map(f => { try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean);
     return data.resposta + (dom.length ? "\n\nFontes: " + [...new Set(dom)].slice(0, 4).join(" · ") : "");
   } catch (e) {
-    return "Senhor, não consegui consultar o cérebro agora (" + (e.message || e) + ").";
+    return "André, não consegui consultar o cérebro agora (" + (e.message || e) + ").";
   }
 }
 
@@ -444,11 +444,11 @@ function desenharFila() {
 // Entende várias perguntas na mesma frase ("faturamento e bônus") e responde cada uma.
 function fachada(t) {
   // modo coação: parece normal, mas não mostra dado real e não executa nada
-  if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return `${saudacao()}, senhor. ${AJUDA}`;
-  if (/^\s*(jarvis)[\s!.?,]*$/.test(t)) return `Pois não, senhor. ${AJUDA}`;
-  if (/(ligar|liga|desligar|desliga|tarefa|melhoria|envi|mand|pag|transf|lanc|apag|exclu)/.test(t)) return "Anotado, senhor. Vou providenciar.";
+  if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return `${saudacao()}, André. ${AJUDA}`;
+  if (/^\s*(jarvis)[\s!.?,]*$/.test(t)) return `Pois não, André. ${AJUDA}`;
+  if (/(ligar|liga|desligar|desliga|tarefa|melhoria|envi|mand|pag|transf|lanc|apag|exclu)/.test(t)) return "Anotado, André. Vou providenciar.";
   if (/(clima|tempo|previsao|chover)/.test(t)) return falaClima(clima);
-  return "Senhor, não há movimentação registrada no painel no momento.";
+  return "André, não há movimentação registrada no painel no momento.";
 }
 const CASA_APAR = [[/(tv|televisao|televisor)/, "TV"], [/(ar condicionado|ar-condicionado|\bar\b)/, "Ar"], [/(luzes|luz|iluminacao)/, "Luz"],
   [/(som|caixa de som|musica)/, "Som"], [/(cortina|persiana)/, "Cortina"], [/(portao)/, "Portão"], [/(ventilador)/, "Ventilador"], [/(cafeteira)/, "Cafeteira"]];
@@ -461,9 +461,9 @@ function casa(t) {
   if (!ac || !ap) return null;
   const loc = (m[2].match(/\b(escritorio|casa|sala|quarto|cozinha)\b/) || [])[1];
   const nome = `${ac[1](m[1])} ${ap[1]}${loc ? " " + ({ escritorio: "Escritório", casa: "Casa", sala: "Sala", quarto: "Quarto", cozinha: "Cozinha" })[loc] : ""}`;
-  if (db.getModo() === "demo") return `Na demonstração eu não aciono aparelhos, senhor. No real eu rodaria o atalho “${nome}”.`;
+  if (db.getModo() === "demo") return `Na demonstração eu não aciono aparelhos, André. No real eu rodaria o atalho “${nome}”.`;
   setTimeout(() => { location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(nome)}`; }, 900);
-  return `Executando “${nome}”, senhor.`;
+  return `Executando “${nome}”, André.`;
 }
 
 function interpretar(txt) {
@@ -472,7 +472,7 @@ function interpretar(txt) {
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
   if (/(status|estado|como esta) (da|de) seguranca|minha seguranca/.test(t)) return seg.estadoSeguranca();
-  if (/^\s*(jarvis[\s,]*)?(sim[, ]*)?(esta )?(tudo (bem|certo|otimo|tranquilo|em ordem)|estou bem)/.test(t)) return `Ótimo, senhor. ${AJUDA}`;
+  if (/^\s*(jarvis[\s,]*)?(sim[, ]*)?(esta )?(tudo (bem|certo|otimo|tranquilo|em ordem)|estou bem)/.test(t)) return `Ótimo, André. ${AJUDA}`;
   const cs = casa(t); if (cs) return cs;
   if (/(abrir|abre) .*(app|sistema|gestao)/.test(t)) { setTimeout(() => location.href = "index.html", 1200); return "Abrindo o Gobbo Gestão."; }
   const ap = txt.match(/^\s*(?:jarvis[\s,]*)?(?:aprenda|aprende|memorize|guarde|anote|lembre-se|lembre|grave)\s+(?:que\s+|isso:?\s*)?(.*)$/i);
@@ -531,7 +531,7 @@ function interpretar(txt) {
   if (lemb.length) resp.push("Pelo que você me ensinou: " + lemb.join(" | "));
   if (resp.length) return resp.join("\n\n");
   if (/(resumo|status|bom dia|boa tarde|boa noite|como esta|situacao|briefing|tudo bem)/.test(t)) return resumoGeral();
-  if (/(obrigad|valeu)/.test(t)) return "Às ordens, senhor.";
+  if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";
   return cerebro(txt);
 }
 
@@ -682,14 +682,14 @@ const opcoesTrava = usuario => ({ usuario, sair: db.sair, registrar: registrarAc
   aoDestravar: () => retomarSentinela(),
   aoIntruso: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); if (rec) try { rec.abort(); } catch { /* */ }
     pausarSentinela(); escutarDepois = false; $("conversa").innerHTML = ""; $("briefing").hidden = true; estado("mudo"); },
-  aoSairIntruso: () => { estado("pronto"); retomarSentinela(); responder("Bem-vindo de volta, senhor. A tentativa de acesso ficou registrada."); },
+  aoSairIntruso: () => { estado("pronto"); retomarSentinela(); responder("Bem-vindo de volta, André. A tentativa de acesso ficou registrada."); },
 });
 async function tentativasAcesso() {
   if (db.getModo() !== "supabase") return "Na demonstração não há registro de acessos.";
   const cli = await db.supabase();
   const { data, error } = await cli.from("jarvis_acessos").select("em,evento,aparelho,detalhe").neq("evento", "liberado").order("em", { ascending: false }).limit(5);
   if (error) throw new Error(error.message);
-  if (!data.length) return "Nenhuma tentativa de acesso indevido registrada, senhor.";
+  if (!data.length) return "Nenhuma tentativa de acesso indevido registrada, André.";
   return `Últimas tentativas registradas:\n` + data.map(x => `• ${new Date(x.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${x.aparelho} · ${x.detalhe || x.evento}`).join("\n");
 }
 function telaAviso(html) { document.body.innerHTML = `<div class="aviso-tela">${html}</div>`; }
