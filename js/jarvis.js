@@ -319,7 +319,7 @@ function botaoClaude(pergunta) {
   const a = document.createElement("a");
   a.className = "btn-claude"; a.target = "_blank"; a.rel = "noopener";
   a.href = "https://claude.ai/new?q=" + encodeURIComponent(pergunta);
-  a.textContent = "Responder agora pelo Claude ↗";
+  a.textContent = "Encaminhar ao Claude do iPhone ↗";
   $("conversa").appendChild(a); $("conversa").scrollTop = $("conversa").scrollHeight;
 }
 function responder(texto, pergunta) {
@@ -617,10 +617,13 @@ async function configurarCerebro() {
   return "Chave gravada no cofre, André. " + teste;
 }
 let saudouAgora = false, ackFeito = false;
-const ESPERAS = ["Um instante, André. Já verifico isso para você.", "Só um momento, André. Já estou vendo.", "Pois não, André. Estou consultando agora."];
+// Frases no estilo do J.A.R.V.I.S.: curtas, formais, com tom de sistema (variam para não repetir)
+const ESPERAS = ["Processando, André.", "Certamente, André. Acessando os sistemas.", "Consultando agora, André.",
+  "Pois não, André. Iniciando a análise.", "Um momento, André. Cruzando as informações.", "Afirmativo, André. Buscando os dados."];
+const ESPERAS_SAUDACAO = ["Processando sua solicitação.", "Acessando os sistemas.", "Iniciando a consulta.", "Já estou nisso."];
 function avisoImediato() {
   const inicio = saudouAgora || conv.msgs.filter(m => m.quem === "u").length <= 1; // 1ª fala da conversa: cumprimenta
-  const t = inicio ? `${saudacao()}, André. Já vou verificar isso para você.` : ESPERAS[perguntasHoje % ESPERAS.length];
+  const t = inicio ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
   saudouAgora = false; ackFeito = true;
   $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
@@ -635,7 +638,7 @@ async function cerebro(txt) {
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
     // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
-    const DORMINDO = "André, verifiquei: no momento o Mac está dormindo, mas sua pergunta ficou registrada. Assim que possível eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.";
+    const DORMINDO = "André, o servidor principal, o seu Mac, está em modo de repouso. Sua solicitação foi registrada e será processada assim que ele voltar a operar; a resposta chegará por notificação. Se for urgente, posso encaminhá-la agora ao Claude do iPhone.";
     const viva = await verPonte();
     if (viva) {
       const r = await perguntarPonte(txt, corpo);
@@ -992,7 +995,7 @@ function alternarSentinela(liga) {
 }
 
 let escutarDepois = false, conversaNova = false, ackEspecial = "";
-const ACKS = ["Um instante, André.", "Verificando, André.", "Só um momento, André.", "Já vejo isso, André."];
+const ACKS = ["Processando, André.", "Um momento, André.", "Verificando, André.", "Certamente, André."];
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
@@ -1009,8 +1012,8 @@ async function enviar(txt, op = {}) {
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
   const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 900);
-  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 9000);
-  const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck("Já estou finalizando, André."); }, 24000);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Cruzando as fontes, André. Só mais um instante.", "Confirmando os dados em fontes independentes, André.", "Validando as informações, André."])); }, 9000);
+  const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Compilando a resposta, André.", "Quase pronto, André.", "Finalizando a análise, André."])); }, 24000);
   Promise.resolve().then(() => interpretar(txt))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
