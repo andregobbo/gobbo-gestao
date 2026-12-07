@@ -575,7 +575,7 @@ async function perguntarPonte(txt, corpo) {
     const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
     if (r?.status === "pronta") return r.resposta;
     if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
-    if (r?.status === "nova" && Date.now() - (ate - 260000) > 20000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
+    if (r?.status === "nova" && Date.now() - (ate - 260000) > 6000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
   }
   ultimoErroPonte = "demorou demais"; return null;
 }
@@ -619,12 +619,14 @@ async function configurarCerebro() {
 let saudouAgora = false, ackFeito = false;
 const ESPERAS = ["Um instante, André. Já verifico isso para você.", "Só um momento, André. Já estou vendo.", "Pois não, André. Estou consultando agora."];
 function avisoImediato() {
-  const t = (saudouAgora ? `${saudacao()}, André. Já verifico isso para você.` : ESPERAS[perguntasHoje % ESPERAS.length]);
+  const inicio = saudouAgora || conv.msgs.filter(m => m.quem === "u").length <= 1; // 1ª fala da conversa: cumprimenta
+  const t = inicio ? `${saudacao()}, André. Já vou verificar isso para você.` : ESPERAS[perguntasHoje % ESPERAS.length];
   saudouAgora = false; ackFeito = true;
-  $("subEstado").textContent = "consultando o Claude…";
+  $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
 }
 async function cerebro(txt) {
+  avisoImediato(); // responde na hora ("Boa tarde, André. Já vou verificar…") enquanto consulta o Claude do Mac
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
@@ -633,9 +635,8 @@ async function cerebro(txt) {
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
     // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
-    const DORMINDO = `${saudacao()}, André. No momento o Mac está dormindo, mas sua pergunta ficou registrada. Assim que possível eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.`;
+    const DORMINDO = "André, verifiquei: no momento o Mac está dormindo, mas sua pergunta ficou registrada. Assim que possível eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.";
     const viva = await verPonte();
-    if (viva) avisoImediato(); else ackFeito = true; // Mac acordado: "já verifico" na hora; dormindo: a resposta já diz isso
     if (viva) {
       const r = await perguntarPonte(txt, corpo);
       if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
