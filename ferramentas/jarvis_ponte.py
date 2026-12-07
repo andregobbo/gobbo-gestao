@@ -27,7 +27,7 @@ PROJETO = os.path.expanduser("~/Projetos/gobbo-gestao")         # código do JAR
 VERSAO = "2"
 LIMITE_S = 240        # tempo máximo de uma resposta
 LIMITE_EXEC_S = 1500  # tempo máximo de uma execução (alteração no app)
-VALIDADE_S = 12 * 3600  # pergunta feita com o Mac dormindo: responde quando ele acordar (até 12 h depois)
+VALIDADE_S = 24 * 3600  # pergunta feita com o Mac dormindo: responde quando ele acordar (até 24 h depois)
 ATRASO_S = 90           # passou disso, o app já parou de esperar: a resposta vai também como aviso (push no iPhone)
 
 SISTEMA = """Você é o J.A.R.V.I.S., assistente pessoal e executivo de André Gobbo, sócio da Gobbo (transporte rodoviário de cargas, logística, holding), em Americana-SP.
@@ -293,6 +293,8 @@ def main():
                 p["_atrasada"] = idade > ATRASO_S
                 if idade > VALIDADE_S and p["pergunta"] != "#fim":
                     api("PATCH", f"/rest/v1/jarvis_perguntas?id=eq.{p['id']}&status=eq.nova", {"status": "erro", "resposta": "expirou"})
+                    api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · pergunta não respondida",
+                        "texto": ("André, o Mac ficou mais de 24 h sem acordar e esta pergunta expirou. Se ainda precisar, é só repetir: " + p["pergunta"])[:1500], "urgente": False})
                     continue
                 pego = api("PATCH", f"/rest/v1/jarvis_perguntas?id=eq.{p['id']}&status=eq.nova",
                            {"status": "pensando", "pego_em": agora_iso()}, {"Prefer": "return=representation"})
