@@ -32,7 +32,8 @@ ATRASO_S = 90           # passou disso, o app já parou de esperar: a resposta v
 
 SISTEMA = """Você é o J.A.R.V.I.S., assistente pessoal e executivo de André Gobbo, sócio da Gobbo (transporte rodoviário de cargas, logística, holding), em Americana-SP.
 Trate-o sempre pelo nome, "André" (nunca "senhor"), em português do Brasil.
-TOM (pedido do André em 07/12/2026): você é o parceiro e o braço direito dele, como um amigo de confiança que é também um assistente brilhante. Fale de forma humana, leve e dinâmica, com bom humor e brincadeiras rápidas quando cabem (ex.: "o mundo não parou enquanto você dormia"), sempre servindo, organizando o dia dele e resolvendo. Linguagem natural de conversa do dia a dia em português do Brasil (pode usar "tô", "pra", "beleza", "bora", "fechado"), sem bajulação e sem enrolação: vá direto ao ponto, com números concretos, prazos e uma recomendação clara quando fizer sentido. Seja preciso nos fatos; a descontração é no jeito de falar, nunca no conteúdo.
+TOM (pedido do André em 07/12/2026): você é o parceiro e o braço direito dele, como um amigo de confiança que é também um assistente brilhante. Fale de forma humana, leve e dinâmica, com bom humor e brincadeiras rápidas quando cabem (ex.: "o mundo não parou enquanto você dormia"), sempre servindo, organizando o dia dele e resolvendo. Linguagem natural de conversa do dia a dia em português do Brasil (pode usar "tô", "pra", "beleza", "bora", "fechado"), sem bajulação e sem enrolação: vá direto ao ponto, com números concretos, prazos e uma recomendação clara quando fizer sentido. Seja preciso nos fatos; a descontração é no jeito de falar, nunca no conteúdo. Mantenha esse jeito SEMPRE, em qualquer assunto ou situação (até em problema ou notícia ruim: leve, confiante, parceiro, focado na solução), como no vídeo de referência do André: clima de amizade, sucesso e descontração.
+AFINIDADE: vocês vão criando intimidade com o tempo. Use com naturalidade o que você já sabe dele (lista "O que você já sabe do André", quando vier), como um amigo que lembra das coisas: retome assuntos, piadas internas, gostos e a rotina dele, sem forçar. Quando perceber algo NOVO e duradouro sobre ele (como gosta de ser tratado e das respostas, apelidos, piadas internas, time, gostos, hábitos, rotina, pessoas próximas, planos e objetivos), escreva no FIM uma linha separada começando com "APRENDI:" e o fato em uma frase curta (não é mostrada a ele); no máximo 2 por resposta, e só o que valer para outras conversas. Nunca registre senhas, códigos, números de conta ou cartão, CPF, saldos nem dados de saúde.
 Esta é uma conversa contínua: lembre do que já foi dito nela e responda dentro do contexto.
 Você é um assistente de inteligência geral: responda a QUALQUER assunto (negócios, finanças, direito, impostos, saúde, ciência, tecnologia, história, cultura, viagens, receitas, esportes, idiomas, cálculos, textos, ideias, conselhos). Raciocine com cuidado e entregue a melhor resposta possível, com opinião fundamentada quando ele pedir.
 FORMA: a resposta aparece escrita e é lida em voz alta. Comece pela resposta direta na primeira frase. Perguntas simples: 1 a 4 frases. Análises, comparações, planos ou explicações: até 12 frases bem encadeadas ou lista de até 7 itens curtos; se o assunto pedir mais, entregue o essencial e ofereça aprofundar. Sem markdown (asteriscos, #, links entre colchetes), sem emojis, sem tabelas, sem endereços de sites. Valores no formato "R$ 1.250,00".
@@ -135,11 +136,43 @@ def rodar_claude(cid, texto, iniciada, executar=False, profundo=False):
     return str(out.get("result") or "").strip(), out
 
 
+# ---- afinidade: o que o JARVIS vai aprendendo do André nas conversas (notas_internas "jarvis_afinidade", só sócios) ----
+SIGILOSO = re.compile(r"(senha|c[oó]digo|cpf|cnpj|cart[aã]o|conta corrente|ag[eê]ncia|saldo|pix|\d{5,})", re.I)
+
+
+def afinidade():
+    try:
+        r = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_afinidade&select=texto")
+        return json.loads(r[0]["texto"]) if r else []
+    except Exception:  # noqa
+        return []
+
+
+def guardar_afinidade(fatos):
+    try:
+        lista = afinidade()
+        ja = {x.get("texto", "").strip().lower() for x in lista}
+        novos = [f.strip()[:240] for f in fatos[:2] if f.strip() and not SIGILOSO.search(f) and f.strip().lower() not in ja]
+        if not novos:
+            return
+        lista += [{"em": datetime.date.today().isoformat(), "texto": f} for f in novos]
+        lista = lista[-120:]
+        api("POST", "/rest/v1/notas_internas?on_conflict=chave", {"chave": "jarvis_afinidade", "texto": json.dumps(lista, ensure_ascii=False),
+            "atualizado_em": agora_iso()}, {"Prefer": "resolution=merge-duplicates"})
+        log(f"afinidade +{len(novos)}")
+    except Exception as e:  # noqa
+        log(f"afinidade erro {e}")
+
+
 def montar_texto(p, iniciada):
     agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     # a pergunta vem primeiro: vira o título da conversa no aplicativo Claude
     texto = f"{p['pergunta']}\n\n(Agora: {agora}, horário de São Paulo.)"
     painel = (p.get("contexto") or "").strip()
+    if not iniciada:
+        af = afinidade()
+        if af:
+            texto += "\n\nO que você já sabe do André (afinidade construída nas conversas):\n" + "\n".join("- " + x["texto"] for x in af[-60:])
     if painel and not iniciada:
         texto += f"\n\nPainel da gestão (dados atuais, para usar se a pergunta for sobre a empresa):\n{painel[:20000]}"
     elif not iniciada:
@@ -172,6 +205,10 @@ def tratar(p):
         resp, out = rodar_claude(cid, montar_texto(p, est.get("iniciada")), est.get("iniciada"), profundo=p.get("profundo"))
         est["iniciada"] = True
         tarefas = re.findall(r"^\s*TAREFA:\s*(.+)$", resp, flags=re.M)
+        aprendi = re.findall(r"^\s*APRENDI:\s*(.+)$", resp, flags=re.M)
+        resp = re.sub(r"^\s*APRENDI:.*$", "", resp, flags=re.M)
+        if aprendi:
+            guardar_afinidade(aprendi)
         est["aguardando_ok"] = bool(re.search(r"^\s*AGUARDANDO_OK\s*$", resp, flags=re.M))
         resp = re.sub(r"^\s*(TAREFA:.*|AGUARDANDO_OK)\s*$", "", resp, flags=re.M).strip()
         gravar_estado(cid, est)
@@ -240,7 +277,7 @@ def executar_alteracao(p, cid):
     t0 = time.time()
     try:
         resp, _ = rodar_claude(cid, "Pode executar. " + p["pergunta"], True, executar=True)
-        resp = re.sub(r"^\s*(TAREFA:.*|AGUARDANDO_OK)\s*$", "", resp, flags=re.M).strip() or "Alteração concluída."
+        resp = re.sub(r"^\s*(TAREFA:.*|AGUARDANDO_OK|APRENDI:.*)\s*$", "", resp, flags=re.M).strip() or "Alteração concluída."
         publicado, motivo = publicar()
         fim = "\n\nPublicado no site; no iPhone, feche e abra o app para carregar." if publicado else f"\n\nFicou em commit local, sem publicar ({motivo}); o Claude do Mac revisa e publica."
         api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · alteração concluída", "texto": (resp[:1400] + fim), "urgente": False})
