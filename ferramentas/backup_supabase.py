@@ -16,6 +16,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DESTINOS = [os.path.join(RAIZ, "privado", "backups"),
             os.path.expanduser("~/Library/CloudStorage/OneDrive-Pessoal/Gobbo-Backup")]
 MANTER = 30
+PULAR = {"backups"}  # cópias internas que o próprio banco já guarda (23 MB): não entram no backup externo
 LOG = os.path.join(RAIZ, "privado", "backups", "backup.log")
 
 
@@ -42,7 +43,8 @@ def pedir(caminho, chave, extra=None):
 
 def tabelas(chave):
     spec = pedir("/rest/v1/", chave, {"Accept": "application/openapi+json"})
-    return sorted(p.strip("/") for p in spec.get("paths", {}) if p.count("/") == 1 and p != "/" and not p.startswith("/rpc"))
+    return sorted(p.strip("/") for p in spec.get("paths", {}) if p.count("/") == 1 and p != "/" and not p.startswith("/rpc")
+                  and p.strip("/") not in PULAR)
 
 
 def exportar(chave, tabela):
@@ -59,9 +61,16 @@ def exportar(chave, tabela):
 def main():
     chave, senha = segredo("gobbo-backup-supabase"), segredo("gobbo-backup-senha")
     dados, total = {}, 0
+    falhas = []
     for t in tabelas(chave):
-        dados[t] = exportar(chave, t)
+        try:
+            dados[t] = exportar(chave, t)
+        except Exception as e:  # uma visão quebrada não derruba o backup inteiro
+            falhas.append(f"{t} ({e})")
+            continue
         total += len(dados[t])
+    if falhas:
+        log("aviso: não exportadas: " + "; ".join(falhas))
     pacote = gzip.compress(json.dumps({"gerado_em": datetime.datetime.now().isoformat(), "tabelas": dados},
                                       ensure_ascii=False, default=str).encode("utf-8"))
     env = {**os.environ, "GOBBO_BKP": senha}
