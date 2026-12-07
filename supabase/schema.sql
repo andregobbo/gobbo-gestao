@@ -749,3 +749,16 @@ alter table public.jarvis_acessos enable row level security;
 create policy socio_ler on public.jarvis_acessos for select to authenticated using (public.is_socio());
 create policy socio_registrar on public.jarvis_acessos for insert to authenticated with check (public.is_socio());
 create trigger auditoria_trg after insert or update or delete on public.jarvis_acessos for each row execute function public.audita();
+
+-- JARVIS · alertas de segurança pessoal (coação, emergência, posição). Só inserir e ler.
+create table if not exists public.jarvis_alertas (
+  id uuid primary key default gen_random_uuid(),
+  em timestamptz not null default now(),
+  tipo text not null check (tipo in ('coacao','emergencia','posicao','liberado')),
+  lat double precision, lon double precision, precisao_m double precision,
+  aparelho text, detalhe text
+);
+alter table public.jarvis_alertas enable row level security;
+create policy socio_ler on public.jarvis_alertas for select to authenticated using (public.is_socio());
+create policy socio_registrar on public.jarvis_alertas for insert to authenticated with check (public.is_socio());
+create trigger auditoria_trg after insert or update or delete on public.jarvis_alertas for each row execute function public.audita();
