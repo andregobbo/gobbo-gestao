@@ -277,7 +277,7 @@ function encerrarConversa(aviso = true) {
   clearTimeout(timerSalvar);
   const tinha = temPergunta();
   if (tinha) salvarConversa(true);
-  conv = novaConv(); hist.length = 0; escutarDepois = false;
+  conv = novaConv(); hist.length = 0; escutarDepois = false; aguardandoMais = false;
   $("conversa").innerHTML = "";
   if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa anterior guardada no histórico. Nova conversa."; $("conversa").appendChild(el); }
 }
@@ -438,6 +438,21 @@ function falaEmails(curto = false) {
 
 const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
 const AJUDA = "Em que posso ajudar?";
+// Ciclo de conversa (como o JARVIS do filme): chamou → "Pois não, André. Em que posso ajudar?" → diálogo →
+// toda resposta termina perguntando se precisa de mais alguma coisa → "não, obrigado" → despedida e a caixa zera.
+const FECHOS = ["Precisa de mais alguma coisa, André, ou podemos encerrar?", "Posso ajudar em mais alguma coisa, André, ou encerramos por aqui?",
+  "Mais alguma coisa, André, ou damos o assunto por encerrado?"];
+const DESPEDIDAS = ["Perfeito, André. Assunto encerrado e registrado no histórico. Estarei à disposição.",
+  "Muito bem, André. Conversa encerrada e guardada. Quando precisar, é só me chamar.",
+  "Certo, André. Encerrando por aqui; ficou tudo registrado. Às suas ordens."];
+let aguardandoMais = false, nFecho = 0;
+const umDe = l => l[Math.floor(Math.random() * l.length)];
+function fecho(r) {
+  if (encerrarDepois || !r) { aguardandoMais = false; return r; }
+  aguardandoMais = true;
+  if (/\?\s*$/.test(r)) return r; // já termina perguntando (ex.: "Em que posso ajudar?")
+  return r + "\n\n" + FECHOS[nFecho++ % FECHOS.length];
+}
 async function bomDia(completo = true) {
   const [c, n] = await Promise.all([carregarClima(true).catch(() => clima), noticias || carregarNoticias()]);
   const pegar = (tema, q = 2) => (n.find(t => t.tema === tema)?.itens || []).slice(0, q).map(i => i.titulo.replace(/[.!]+$/, ""));
@@ -552,9 +567,18 @@ function interpretar(txt) {
   if (seg.emCoacao()) return fachada(t);
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
+  const esperava = aguardandoMais; aguardandoMais = false;
+  if (esperava) { // resposta à pergunta "precisa de mais alguma coisa?"
+    if (/^\s*(jarvis[\s,]*)?(nao|nada|negativo|so isso|era so isso|e so|por (enquanto|hoje|agora) e so|pode encerrar|encerra[r]?( a conversa)?|pode fechar|fechou|esta (otimo|bom|certo|perfeito)|tudo certo|perfeito|obrigad[oa]|valeu|muito obrigad[oa])([\s,.!]+(nao|obrigad[oa]|muito|jarvis|por (enquanto|hoje|agora)|e so|so isso|era so isso|valeu|pode encerrar|encerra[r]?|tudo certo|perfeito))*[\s.!]*$/.test(t)) {
+      encerrarDepois = true; return umDe(DESPEDIDAS);
+    }
+    if (/^\s*(jarvis[\s,]*)?(sim|tenho|preciso|quero|claro|tem sim|mais uma coisa|uma coisa|na verdade sim)[\s.!,]*$/.test(t)) return "Pois não, André. O que mais posso fazer por você?";
+    const m = txt.match(/^\s*(?:sim|tenho|preciso(?: sim)?|quero|claro|na verdade)[,.!\s]+(.{4,})$/i);
+    if (m) return interpretar(m[1]);
+  }
   if (/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|(e )?so isso|nao,? obrigad[oa]|por enquanto e so|ate logo|ate mais|tchau|boa noite,? jarvis,? ate amanha)\b/.test(t)) {
     encerrarDepois = true;
-    return /nova conversa/.test(t) ? "Certo, André. Vou guardar esta e abrir uma conversa nova." : "Às ordens, André. Conversa guardada no histórico.";
+    return /nova conversa/.test(t) ? "Certo, André. Guardei esta conversa no histórico e abri uma nova. Em que posso ajudar?" : umDe(DESPEDIDAS);
   }
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
@@ -601,7 +625,7 @@ function interpretar(txt) {
   if (/(briefing)/.test(t)) { briefing(); return resumoGeral(); }
   const temas = [
     [/(alerta|aviso|problema)/, () => { const al = C.alertas(D()); return al.length ? `${al.length} alerta(s). ` + al.slice(0, 5).map(a => a.texto).join(". ") + "." : "Nenhum alerta no momento."; }],
-    [/(frete|faturamento|faturou|margem|lucro)/, () => { const r = C.resumoMes(D(), ym);
+    [/(frete|fatura|faturou|faturamos|margem|lucro|receita|resultado do mes)/, () => { const r = C.resumoMes(D(), ym);
       return `${nomeMes(ym)}: ${r.nFretes} fretes, faturamento de ${C.brl(r.fat)}, custo de ${C.brl(r.custo)}, resultado de ${C.brl(r.lucro)} (margem de ${C.pct(r.margem)}).`; }],
     [/(semana)/, () => ag("fretes")],
     [/(levissima|receber)/, () => ag("lev")],
@@ -619,7 +643,7 @@ function interpretar(txt) {
   if (lemb.length) resp.push("Pelo que você me ensinou: " + lemb.join(" | "));
   if (resp.length) return resp.join("\n\n");
   if (/(resumo|status|bom dia|boa tarde|boa noite|como esta|situacao|briefing|tudo bem)/.test(t)) return resumoGeral();
-  if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";
+  if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";  // o fecho pergunta se precisa de mais alguma coisa
   return cerebro(txt);
 }
 
@@ -783,8 +807,8 @@ async function enviar(txt, op = {}) {
   estado("pensando");
   const ack = setTimeout(() => { $("subEstado").textContent = "verificando…"; if (porVoz) falarAck(ACKS[perguntasHoje % ACKS.length]); }, 1300);
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { clearTimeout(ack); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
-      escutarDepois = !!op.voz && /(ajudar|mais alguma coisa)\?\s*$/.test(r); responder(r, txt); subEstado(); })
+    .then(r => { clearTimeout(ack); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+      escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
     .catch(e => { clearTimeout(ack); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
