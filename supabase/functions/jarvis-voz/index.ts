@@ -2,7 +2,7 @@
 // ficam no cofre public.jarvis_segredos (o app não lê de volta; só esta função, com a service role).
 // Ações:
 //   status    → { chave, voz }
-//   desenhar  → cria 3 amostras de uma voz ORIGINAL masculina no estilo de mordomo digital (sem copiar a voz de ninguém)
+//   desenhar  → cria 3 amostras de uma voz ORIGINAL masculina no estilo amigo e descontraído do vídeo de referência (sem copiar a voz de ninguém)
 //   escolher  → grava a amostra escolhida como a voz do JARVIS
 //   falar     → devolve o áudio (mp3) do texto na voz do JARVIS
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -16,11 +16,12 @@ const json = (o: unknown, status = 200) =>
 const API = "https://api.elevenlabs.io/v1";
 
 // Voz original descrita por características (não imita nenhuma pessoa real).
-const DESCRICAO = "A refined, mature male AI butler voice speaking Brazilian Portuguese. Calm, composed, articulate and " +
-  "quietly witty, with crisp, precise diction and a subtle British-style elegance. Medium-low pitch, smooth warm timbre, " +
-  "measured confident pace, slight polished digital sheen, studio quality, close microphone.";
-const AMOSTRA = "Boa noite, André. Todos os sistemas estão operacionais e a rotina de lançamentos foi concluída com sucesso. " +
-  "Não há pendências urgentes no momento. Em que posso ser útil?";
+const DESCRICAO = "A natural, warm adult male voice, native Brazilian Portuguese speaker, for a personal AI assistant who is " +
+  "the user's close friend. Relaxed, charismatic and confident, conversational and upbeat with light playful humor, " +
+  "medium-low pitch, smooth and clear diction, natural pacing like a friend chatting, subtle polished digital sheen, " +
+  "studio quality, close microphone.";
+const AMOSTRA = "Bom dia, André! O mundo não parou enquanto você dormia, mas relaxa que eu fiquei de olho em tudo. " +
+  "Lá fora tá fazendo vinte e três graus, céu limpo. Bora organizar o dia? O que manda primeiro?";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -72,7 +73,7 @@ Deno.serve(async (req) => {
   const r = await fetch(`${API}/text-to-speech/${voz}?output_format=mp3_44100_64`, {
     method: "POST", headers: { ...h, Accept: "audio/mpeg" },
     body: JSON.stringify({ text: texto, model_id: modelo,
-      voice_settings: { stability: 0.55, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true, speed: 1.0 } }),
+      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed: 1.0 } }),
   });
   if (!r.ok) return json({ erro: "ElevenLabs " + r.status + ": " + (await r.text()).slice(0, 300) }, 502);
   return new Response(r.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
