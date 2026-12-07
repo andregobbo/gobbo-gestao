@@ -56,9 +56,12 @@ export async function iniciarSupabase() {
   modo = "supabase";
   await recarregar();
   const cli = await supabase();
-  cli.channel("gobbo-tempo-real")
-    .on("postgres_changes", { event: "*", schema: "public" }, () => agendarRecarga())
-    .subscribe();
+  // abre o tempo real uma vez só (abrir de novo o mesmo canal derrubava a entrada no Safari)
+  if (!cli.getChannels().some(c => c.topic === "realtime:gobbo-tempo-real")) {
+    cli.channel("gobbo-tempo-real")
+      .on("postgres_changes", { event: "*", schema: "public" }, () => agendarRecarga())
+      .subscribe();
+  }
   return cache;
 }
 
