@@ -315,3 +315,17 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
 /* Mac dormindo: abrir o Claude do iPhone com a pergunta */
 .btn-claude { align-self: flex-start; margin: -2px 0 4px; padding: 8px 14px; border-radius: 18px; font-size: 13px; font-weight: 600;
   color: #1a1206; background: #ffeec4; text-decoration: none; box-shadow: 0 0 14px rgba(255, 238, 196, .35); }
+
+/* iPhone/celular: o cabeçalho (JARVIS, estado, escudo, sino, som) fica fixo no topo, abaixo da barra de status,
+   sempre visível mesmo rolando a tela. Antes a regra do celular zerava a área segura e ele sumia sob o relógio. */
+@media (max-width: 1100px) {
+  .hud { padding-top: calc(env(safe-area-inset-top) + 6px); }
+  .topo { position: sticky; top: 0; z-index: 20;
+    margin: calc(-1 * (env(safe-area-inset-top) + 6px)) -12px 0; padding: calc(env(safe-area-inset-top) + 6px) 12px 8px;
+    background: rgba(3, 9, 16, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+}
+@media (max-width: 600px) {
+  .topo { flex-wrap: nowrap; gap: 8px; }
+  .topo .busca, #pillEstado { display: none; }   /* a caixa de mensagem embaixo já pesquisa; o globo mostra o estado */
+  .acoes { gap: 6px; }
+}
