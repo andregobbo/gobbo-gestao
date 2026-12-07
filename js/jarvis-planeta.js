@@ -1,11 +1,11 @@
 // Planeta do JARVIS: globo de partículas com constelações (agentes) em órbita.
-// Canvas 2D puro (leve no iPhone). Estados: pronto (azul), ouvindo, pensando, falando (mostarda).
+// Canvas 2D puro (leve no iPhone). Estados: pronto (azul), ouvindo (branco azulado), pensando, falando (branco levemente amarelado).
 
 const CORES = {
   pronto: [0, 229, 255],
-  ouvindo: [150, 245, 255],
+  ouvindo: [205, 240, 255],
   pensando: [90, 150, 255],
-  falando: [232, 178, 20],
+  falando: [255, 238, 196],
   mudo: [255, 84, 104],
 };
 const STATUS = { ok: "#2ee6a6", atencao: "#ffc24b", alto: "#ff5468" };
@@ -163,12 +163,13 @@ export function criarPlaneta(canvas) {
     // cor e energia vão suavemente para o estado atual
     const alvo = CORES[estado] || CORES.pronto;
     for (let k = 0; k < 3; k++) cor[k] = lerp(cor[k], alvo[k], .06);
-    if (estado === "falando") alvoAmp = Math.max(alvoAmp * .93, .35 + .25 * Math.sin(t * 9) * Math.sin(t * 3.7));
-    else if (estado === "ouvindo") alvoAmp = Math.max(alvoAmp * .9, .15 + nivelMic * 1.4);
+    // falando: o globo "respira" com a voz; ouvindo: reage ao microfone (no iPhone, onde não há medidor, oscila sozinho)
+    if (estado === "falando") alvoAmp = Math.max(alvoAmp * .93, .5 + .3 * Math.abs(Math.sin(t * 9) * Math.sin(t * 3.7)) + .15 * Math.sin(t * 2.3));
+    else if (estado === "ouvindo") alvoAmp = Math.max(alvoAmp * .9, nivelMic > 0 ? .2 + nivelMic * 1.4 : .25 + .2 * Math.abs(Math.sin(t * 5.5) * Math.cos(t * 2.1)));
     else if (estado === "pensando") alvoAmp = .25;
     else alvoAmp *= .92;
     amp = lerp(amp, alvoAmp, .18);
-    giroVel = lerp(giroVel, estado === "pensando" ? .9 : estado === "falando" ? .3 : .12, .04);
+    giroVel = lerp(giroVel, estado === "pensando" ? .9 : estado === "falando" ? .45 : estado === "ouvindo" ? .25 : .12, .04);
     giro += giroVel / 60;
     const inc = -.38;
 

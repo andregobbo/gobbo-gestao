@@ -12,10 +12,10 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const D = () => db.dados();
 const hoje = () => C.hojeISO();
 let vozLigada = localStorage.getItem("jarvis_voz") !== "0";
-// pediu falando → responde falando (e escreve na conversa); pediu digitando → responde só por escrito
+// som ligado (🔊) → responde falando e escrevendo; silenciado (🔇) → só por escrito
 let porVoz = false;
 const planeta = criarPlaneta($("planeta"));
-const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#96f5ff", pensando: "#5a96ff", falando: "#e8b214", mudo: "#ff5468" };
+const COR_ESTADO = { pronto: "#00e5ff", ouvindo: "#cdf0ff", pensando: "#5a96ff", falando: "#ffeec4", mudo: "#ff5468" };
 let estadoAtual = "pronto";
 
 // ---------------- leitura dos dados ----------------
@@ -311,7 +311,8 @@ async function historicoConversas(abrirUltima = false) {
 function responder(texto, pergunta) {
   if (pergunta) msg(pergunta, "u", porVoz);
   estado("pensando");
-  setTimeout(() => { msg(texto, "j", porVoz); if (!porVoz || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
+  // com o som ligado (🔊) o JARVIS sempre responde falando, mesmo se a pergunta foi pelo ditado do teclado
+  setTimeout(() => { msg(texto, "j", porVoz); if (!(porVoz || vozLigada) || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -801,20 +802,34 @@ function aoTerminarFala() {
   legenda(""); estado("pronto");
   if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
 }
+// iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
+// microfone) fazemos uma fala muda para liberar a voz; e a sessão de áudio vai para "reprodução" na hora de falar
+// (senão, logo depois do microfone, a voz sai baixa no fone de ouvido ou nem sai).
+let vozLiberada = false;
+function liberarVoz() {
+  if (vozLiberada || !("speechSynthesis" in window)) return;
+  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "pt-BR"; speechSynthesis.speak(u); vozLiberada = true; } catch { /* */ }
+}
+function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 function falar(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
+  const cancelou = !ackAtivo && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!ackAtivo) speechSynthesis.cancel(); // um "um instante" em andamento termina antes da resposta
   const id = ++falaId, partes = frases(texto);
-  pausarSentinela();
-  partes.forEach((p, i) => {
+  pausarSentinela(); sessaoAudio("playback");
+  estado("falando"); // o globo já muda de cor ao começar a responder
+  let comecou = false;
+  setTimeout(() => { if (id === falaId && !comecou && !speechSynthesis.speaking) aoTerminarFala(); }, 6000); // fala não saiu: não fica travado
+  // no iPhone, falar logo depois de cancelar perde a fala: espera um instante
+  setTimeout(() => partes.forEach((p, i) => {
     const u = new SpeechSynthesisUtterance(p);
     u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
-    u.onstart = () => { if (id === falaId) { estado("falando"); legenda(p); } };
+    u.onstart = () => { comecou = true; if (id === falaId) { estado("falando"); legenda(p); planeta.pulso(.8); } };
     u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
     u.onerror = () => { if (id === falaId) aoTerminarFala(); };
     if (i === partes.length - 1) u.onend = () => { if (id === falaId) aoTerminarFala(); };
     speechSynthesis.speak(u);
-  });
+  }), cancelou && ehIOS ? 150 : 0);
   return true;
 }
 /** Resposta curta imediata enquanto o pedido demora (o JARVIS não fica mudo). */
@@ -822,7 +837,7 @@ function falarAck(t) {
   if (!vozLigada || !("speechSynthesis" in window)) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.08;
   ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
-  pausarSentinela(); speechSynthesis.cancel(); speechSynthesis.speak(u);
+  pausarSentinela(); sessaoAudio("playback"); speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), ehIOS ? 120 : 0);
 }
 /** Interrompe o JARVIS no meio da fala. */
 function calar() {
@@ -859,8 +874,9 @@ function desligarMedidor() {
 function ouvir() {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
   if (ouvindo) { rec.stop(); return; }
+  liberarVoz(); // o toque no microfone libera a voz no iPhone
   calar();
-  pausarSentinela();
+  pausarSentinela(); sessaoAudio("play-and-record");
   rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); };
   rec.onresult = e => {
@@ -916,8 +932,8 @@ async function enviar(txt, op = {}) {
   perguntasHoje++;
   estado("pensando");
   ackEspecial = "";
-  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1300);
-  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if (porVoz && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
+  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1300);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
   Promise.resolve().then(() => interpretar(txt))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
@@ -960,6 +976,7 @@ async function iniciar() {
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
     if (!vozLigada) calar(); estado(estadoAtual); };
   $("bMic").onclick = ouvir;
+  ["pointerdown", "touchend", "keydown"].forEach(ev => document.addEventListener(ev, liberarVoz, { passive: true }));
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
