@@ -313,11 +313,21 @@ function falaAoVivo(texto) {
 async function historicoConversas() {
   return "André, as conversas ficam registradas no aplicativo Claude do Mac, nas conversas recentes, na pasta jarvis-conversas. Lá você vê cada uma completa e pode até continuar por lá.";
 }
+// Mac dormindo: botão que abre o Claude (app do iPhone ou site) já com a pergunta, para responder na hora.
+let linkClaude = "";
+function botaoClaude(pergunta) {
+  const a = document.createElement("a");
+  a.className = "btn-claude"; a.target = "_blank"; a.rel = "noopener";
+  a.href = "https://claude.ai/new?q=" + encodeURIComponent(pergunta);
+  a.textContent = "Responder agora pelo Claude ↗";
+  $("conversa").appendChild(a); $("conversa").scrollTop = $("conversa").scrollHeight;
+}
 function responder(texto, pergunta) {
   if (pergunta) msg(pergunta, "u", porVoz);
   estado("pensando");
   // com o som ligado (🔊) o JARVIS sempre responde falando, mesmo se a pergunta foi pelo ditado do teclado
-  setTimeout(() => { msg(texto, "j", porVoz); if (!(porVoz || vozLigada) || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
+  const lk = linkClaude; linkClaude = "";
+  setTimeout(() => { msg(texto, "j", porVoz); if (lk) botaoClaude(lk); if (!(porVoz || vozLigada) || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -615,7 +625,6 @@ function avisoImediato() {
   if (porVoz || vozLigada) falarAck(t);
 }
 async function cerebro(txt) {
-  avisoImediato();
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
@@ -624,17 +633,19 @@ async function cerebro(txt) {
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
     // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
-    const DORMINDO = "André, o Mac está dormindo agora, então deixei sua pergunta com o Claude dele. Assim que o Mac acordar, a resposta chega aqui como aviso. Na tomada ele fica sempre acordado e responde na hora.";
-    if (await verPonte()) {
+    const DORMINDO = `${saudacao()}, André. No momento o Mac está dormindo, mas sua pergunta já ficou registrada com ele. Assim que ele acordar, em até 10 minutos, eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.`;
+    const viva = await verPonte();
+    if (viva) avisoImediato(); else ackFeito = true; // Mac acordado: "já verifico" na hora; dormindo: a resposta já diz isso
+    if (viva) {
       const r = await perguntarPonte(txt, corpo);
       if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
-      if (ultimoErroPonte === "dormindo" && !chaveNuvem) return DORMINDO;
+      if (ultimoErroPonte === "dormindo" && !chaveNuvem) { linkClaude = txt; return DORMINDO; }
       if (!chaveNuvem) return "André, o Claude do Mac não conseguiu responder agora" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Tente de novo em instantes.";
     } else if (!chaveNuvem) {
       const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
         historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo });
       if (error) throw error;
-      return DORMINDO;
+      linkClaude = txt; return DORMINDO;
     }
     const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: corpo });
     if (error) throw error;
