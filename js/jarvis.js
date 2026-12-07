@@ -243,6 +243,7 @@ function briefing() {
   const itens = [...probl.slice(0, 4).map(a => `${a.nome}: ${a.st}`), ...al.slice(0, 2).map(a => a.texto)];
   $("bItens").innerHTML = (itens.length ? itens : ["Nenhuma pendência importante agora."]).map(t => `<li>${esc(t)}</li>`).join("");
   $("briefing").hidden = false;
+  clearTimeout(briefing.t); briefing.t = setTimeout(() => { $("briefing").hidden = true; }, 15000); // some sozinho e libera o globo
 }
 
 // checkup: varredura de todas as áreas, como um diagnóstico do sistema
@@ -1143,7 +1144,8 @@ async function iniciar() {
   $("hud").classList.remove("carregando");
   desenhar();
   db.aoMudar(() => desenhar());
-  msg(resumoGeral(), "j"); // fala só depois de um toque (o navegador bloqueia voz automática)
+  // a caixa de conversa abre limpa (o resumo fica no cartão de briefing); só uma linha de sistema, que some na 1ª fala
+  { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Sistemas online. Diga “Jarvis” ou toque no microfone."; $("conversa").appendChild(el); }
   briefing();
   carregarClima(false).catch(() => {});
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
