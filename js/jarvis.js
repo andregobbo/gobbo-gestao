@@ -313,38 +313,52 @@ function lembrar(txt) { // fatos ensinados que combinam com a pergunta
 // ---------------- clima (Open-Meteo: só recebe a localização, nenhum dado da empresa) ----------------
 const TEMPO = { 0: "céu limpo", 1: "poucas nuvens", 2: "parcialmente nublado", 3: "nublado", 45: "neblina", 48: "neblina", 51: "garoa", 53: "garoa", 55: "garoa forte",
   61: "chuva fraca", 63: "chuva", 65: "chuva forte", 80: "pancadas de chuva", 81: "pancadas de chuva", 82: "temporal", 95: "trovoadas", 96: "trovoadas com granizo", 99: "trovoadas com granizo" };
-let clima = null;
-function localSalvo() { try { return JSON.parse(localStorage.getItem("jarvis_local") || "null"); } catch { return null; } }
+let clima = null, climaAqui = null; // clima = Americana-SP (casa); climaAqui = onde o André está, quando estiver longe
+const CASA = { lat: -22.7392, lon: -47.3311, nome: "Americana" };
+const LONGE_KM = 25;
 function pegarPosicao() {
   return new Promise(ok => {
     if (!navigator.geolocation) return ok(null);
-    navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, nome: "sua localização" }), () => ok(null), { timeout: 8000, maximumAge: 3600000 });
+    navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude }), () => ok(null), { timeout: 8000, maximumAge: 10 * 60 * 1000 });
   });
 }
-async function carregarClima(pedirPosicao = false) {
-  let loc = localSalvo();
-  if (!loc && pedirPosicao) { loc = await pegarPosicao(); if (loc) localStorage.setItem("jarvis_local", JSON.stringify(loc)); }
-  if (!loc) return null;
+function km(a, b) {
+  const r = x => x * Math.PI / 180, R = 6371, dLat = r(b.lat - a.lat), dLon = r(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+async function nomeDoLugar(p) {
+  try {
+    const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&localityLanguage=pt`)).json();
+    const cid = (j.city && !/^Regi[aã]o/i.test(j.city) ? j.city : j.locality) || j.city || "", uf = (j.principalSubdivisionCode || "").replace(/^BR-/, "");
+    return cid ? cid + (uf && j.countryCode === "BR" ? " – " + uf : j.countryName && j.countryCode !== "BR" ? ", " + j.countryName : "") : "onde você está";
+  } catch { return "onde você está"; }
+}
+async function previsao(loc) {
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=1`;
   const j = await (await fetch(u)).json();
-  clima = { local: loc.nome, temp: Math.round(j.current.temperature_2m), cod: j.current.weather_code, vento: Math.round(j.current.wind_speed_10m),
+  return { local: loc.nome, temp: Math.round(j.current.temperature_2m), cod: j.current.weather_code, vento: Math.round(j.current.wind_speed_10m),
     umid: j.current.relative_humidity_2m, max: Math.round(j.daily.temperature_2m_max[0]), min: Math.round(j.daily.temperature_2m_min[0]),
     chuva: j.daily.precipitation_probability_max[0], codDia: j.daily.weather_code[0] };
-  $("climaLocal").textContent = loc.nome === "sua localização" ? "" : loc.nome;
-  $("wClima").innerHTML = `<span class="temp">${clima.temp}°</span><span class="det"><b>${esc(TEMPO[clima.cod] || "—")}</b>
-    <span>máx ${clima.max}° · mín ${clima.min}°</span><span>chuva ${clima.chuva}% · vento ${clima.vento} km/h</span></span>`;
+}
+/** Sempre Americana-SP; se a localização do aparelho estiver a mais de 25 km, também o clima de onde o André está. */
+async function carregarClima(pedirPosicao = false) {
+  const [casa, pos] = await Promise.all([previsao(CASA), pedirPosicao || localStorage.getItem("jarvis_posicao_ok") ? pegarPosicao() : null]);
+  clima = casa; climaAqui = null;
+  if (pos) {
+    localStorage.setItem("jarvis_posicao_ok", "1");
+    if (km(CASA, pos) > LONGE_KM) { const nome = await nomeDoLugar(pos); climaAqui = await previsao({ ...pos, nome }); }
+  }
+  const quadro = c => `<span class="temp">${c.temp}°</span><span class="det"><b>${esc(TEMPO[c.cod] || "—")}</b>
+    <span>máx ${c.max}° · mín ${c.min}°</span><span>chuva ${c.chuva}% · vento ${c.vento} km/h</span></span>`;
+  $("climaLocal").textContent = climaAqui ? climaAqui.local : "Americana – SP";
+  $("wClima").innerHTML = climaAqui ? quadro(climaAqui) + `<span class="det" style="opacity:.75">Americana: ${clima.temp}° · ${esc(TEMPO[clima.cod] || "")}</span>` : quadro(clima);
   return clima;
 }
-async function definirCidade(nome) {
-  const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(nome)}&count=1&language=pt&country=BR`)).json();
-  const r = j.results?.[0];
-  if (!r) return `Não encontrei a cidade “${nome}”.`;
-  localStorage.setItem("jarvis_local", JSON.stringify({ lat: r.latitude, lon: r.longitude, nome: r.name }));
-  const c = await carregarClima();
-  return `Pronto, vou usar ${r.name}${r.admin1 ? " – " + r.admin1 : ""} para o clima. Agora: ${c.temp}°, ${TEMPO[c.cod] || ""}.`;
-}
-const falaClima = c => c ? `Em ${c.local === "sua localização" ? "sua região" : c.local}: ${c.temp} graus agora, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva.`
-  : "Ainda não sei sua cidade. Diga “Jarvis, minha cidade é …” ou toque no quadro do clima para usar a localização.";
+const fala1 = c => `${c.temp} graus agora, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva`;
+const falaClima = c => !c ? "Não consegui obter o clima agora, André."
+  : climaAqui ? `Em ${climaAqui.local}, onde você está: ${fala1(climaAqui)}. Em Americana: ${fala1(clima)}.`
+  : `Em Americana: ${fala1(c)}.`;
 
 // ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
 let noticias = null;
@@ -364,7 +378,7 @@ async function carregarNoticias() {
 const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
 const AJUDA = "Em que posso ajudar?";
 async function bomDia(completo = true) {
-  const [c, n] = await Promise.all([clima || carregarClima(true).catch(() => null), noticias || carregarNoticias()]);
+  const [c, n] = await Promise.all([carregarClima(true).catch(() => clima), noticias || carregarNoticias()]);
   const pegar = (tema, q = 2) => (n.find(t => t.tema === tema)?.itens || []).slice(0, q).map(i => i.titulo.replace(/[.!]+$/, ""));
   const manchetes = completo
     ? [...pegar("Transporte e logística"), ...pegar("Diesel e combustíveis"), ...pegar("Economia", 1), ...pegar("Mundo", 1)]
@@ -500,13 +514,11 @@ function interpretar(txt) {
     const r = C.resumoMes(D(), mesRef()), mf = metaFaturamento(), sd = saude();
     return `Objetivos de ${nomeMes(mesRef())}: faturamento ${mf.valor ? Math.round(r.fat / mf.valor * 100) + "% da meta (" + C.brl(mf.valor) + ")" : "sem meta"}; conferência ${Math.round(sd.conferencia * 100)}%; contas em dia ${Math.round(sd.contasEmDia * 100)}%; Levíssima recebida ${Math.round(sd.levissima * 100)}%.`;
   }
-  const cid = txt.match(/minha cidade (?:e|é)\s+(.+)$/i);
-  if (cid) return definirCidade(cid[1].replace(/[.!?]$/, ""));
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
   if (/(briefing do dia|resumo da manha)/.test(t)) return bomDia(true);
   if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
   if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
-  if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return (clima ? Promise.resolve(clima) : carregarClima(true)).then(falaClima).catch(() => falaClima(null));
+  if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return carregarClima(true).then(falaClima).catch(() => falaClima(clima));
   if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
     const it = n.flatMap(x => x.itens.slice(0, 2).map(i => i.titulo)); return it.length ? "Manchetes de hoje:\n" + it.slice(0, 8).map(x => "• " + x).join("\n") : "Não consegui buscar as notícias agora."; });
   if (/(checkup|check-up|varredura|diagnostico|verifica tudo|verificar tudo)/.test(t)) return checkup();
