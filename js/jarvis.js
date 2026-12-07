@@ -633,7 +633,7 @@ async function cerebro(txt) {
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
     // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
-    const DORMINDO = `${saudacao()}, André. No momento o Mac está dormindo, mas sua pergunta já ficou registrada com ele. Assim que ele acordar, em até 10 minutos, eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.`;
+    const DORMINDO = `${saudacao()}, André. No momento o Mac está dormindo, mas sua pergunta ficou registrada. Assim que possível eu te respondo por notificação. Se precisar agora, toque em “Responder agora pelo Claude”.`;
     const viva = await verPonte();
     if (viva) avisoImediato(); else ackFeito = true; // Mac acordado: "já verifico" na hora; dormindo: a resposta já diz isso
     if (viva) {
