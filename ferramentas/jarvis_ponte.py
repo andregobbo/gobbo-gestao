@@ -185,8 +185,29 @@ def tratar(p):
         log(f"ok {p['id'][:8]} conversa {cid[:8]} {time.time() - t0:.1f}s buscas={busca.get('web_search_requests', 0)} tarefas={len(tarefas)} plano={est['aguardando_ok']}")
     except Exception as e:  # noqa
         msg = "demorou demais" if isinstance(e, subprocess.TimeoutExpired) else str(e)
-        responder(p, "erro", msg[:300])
-        log(f"erro {p['id'][:8]} {time.time() - t0:.1f}s {msg[:200]}")
+        if re.search(r"limit|usage|rate", msg, re.I):  # limite de uso do Claude: guarda e refaz sozinho quando renovar
+            REFAZER[p["id"]] = {"p": p, "proxima": time.time() + 600, "ate": time.time() + VALIDADE_S}
+            responder(p, "erro", "André, o limite de uso do Claude foi atingido neste momento. Sua solicitação ficou registrada e será respondida automaticamente assim que o limite renovar; a resposta chegará por notificação.")
+            log(f"limite {p['id'][:8]}: vou refazer a cada 10 min")
+        else:
+            responder(p, "erro", msg[:300])
+            log(f"erro {p['id'][:8]} {time.time() - t0:.1f}s {msg[:200]}")
+
+
+REFAZER = {}  # perguntas que bateram no limite de uso: refeitas a cada 10 min (resposta vai como aviso)
+
+
+def refazer_pendentes():
+    for pid, r in list(REFAZER.items()):
+        if time.time() > r["ate"]:
+            REFAZER.pop(pid, None); continue
+        if time.time() < r["proxima"]:
+            continue
+        REFAZER.pop(pid, None)
+        r["p"]["_atrasada"] = True
+        tratar(r["p"])  # se bater no limite de novo, volta para a lista
+        if pid in REFAZER:
+            REFAZER[pid]["ate"] = r["ate"]
 
 
 def executar_alteracao(p, cid):
@@ -236,6 +257,7 @@ def main():
                 api("POST", "/rest/v1/jarvis_ponte", {"id": 1, "visto_em": agora_iso(), "versao": VERSAO},
                     {"Prefer": "resolution=merge-duplicates"})
                 ultimo_sinal = time.time()
+            refazer_pendentes()
             novas = api("GET", "/rest/v1/jarvis_perguntas?status=eq.nova&order=criado_em.asc&limit=3&select=*")
             for p in novas or []:
                 idade = (datetime.datetime.now(datetime.timezone.utc) - data_iso(p["criado_em"])).total_seconds()
