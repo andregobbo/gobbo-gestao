@@ -58,6 +58,26 @@ def exportar(chave, tabela):
         ini += passo
 
 
+# Configuração do Claude no Mac (pedido do André em 07/12/2026): rotinas, memória, ajustes e os agendadores do Mac.
+# As conversas (≈1 GB) ficam de fora para o backup diário continuar pequeno.
+CLAUDE = [("~/.claude/scheduled-tasks", "*/SKILL.md"), ("~/.claude/projects/-Users-mac-Projetos-gobbo-gestao/memory", "*.md"),
+          ("~/.claude", "settings.json"), ("~/.claude", "CLAUDE.md"), ("~/Library/LaunchAgents", "com.gobbo.*.plist"),
+          ("/Library/Gobbo", "vigia-rotinas.py"), ("/Library/LaunchDaemons", "com.gobbo.*.plist")]
+
+
+def claude():
+    import glob
+    arqs = {}
+    for base, padrao in CLAUDE:
+        for f in sorted(glob.glob(os.path.join(os.path.expanduser(base), padrao))):
+            try:
+                with open(f, encoding="utf-8") as h:
+                    arqs[f.replace(os.path.expanduser("~"), "~")] = h.read()
+            except OSError:
+                pass
+    return arqs
+
+
 def main():
     chave, senha = segredo("gobbo-backup-supabase"), segredo("gobbo-backup-senha")
     dados, total = {}, 0
@@ -71,7 +91,8 @@ def main():
         total += len(dados[t])
     if falhas:
         log("aviso: não exportadas: " + "; ".join(falhas))
-    pacote = gzip.compress(json.dumps({"gerado_em": datetime.datetime.now().isoformat(), "tabelas": dados},
+    cl = claude()
+    pacote = gzip.compress(json.dumps({"gerado_em": datetime.datetime.now().isoformat(), "tabelas": dados, "claude": cl},
                                       ensure_ascii=False, default=str).encode("utf-8"))
     env = {**os.environ, "GOBBO_BKP": senha}
     cifrado = subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-salt", "-pass", "env:GOBBO_BKP"],
@@ -87,7 +108,7 @@ def main():
         antigos = sorted(x for x in os.listdir(d) if x.startswith("gobbo-") and x.endswith(".enc"))
         for x in antigos[:-MANTER]:
             os.remove(os.path.join(d, x))
-    log(f"OK {nome}: {len(dados)} tabelas, {total} registros, {len(cifrado) // 1024} KB criptografados")
+    log(f"OK {nome}: {len(dados)} tabelas, {total} registros, {len(cl)} arquivos do Claude, {len(cifrado) // 1024} KB criptografados")
 
 
 if __name__ == "__main__":
