@@ -220,6 +220,15 @@ html.travado .hud { filter: blur(14px); pointer-events: none; }
 .trava-msg { min-height: 18px; margin-top: 12px; color: #ff8a9a; font-size: 12px; }
 .trava-link { background: none; border: 0; color: var(--fraco); font-size: 11px; text-decoration: underline; cursor: pointer; margin-top: 8px; }
 
+/* modo intruso: nada da gestão aparece */
+html.intruso .col, html.intruso .dock, html.intruso .atalhos, html.intruso .briefing, html.intruso .medidor,
+html.intruso .modo-vis, html.intruso .busca, html.intruso .acoes .btn, html.intruso #subEstado { visibility: hidden !important; }
+.trava.vermelha { background: radial-gradient(circle at 50% 42%, rgba(255, 84, 104, .18), transparent 55%), rgba(12, 3, 6, .98); }
+.trava.vermelha .trava-logo { color: #ff5468; text-shadow: 0 0 28px rgba(255, 84, 104, .8); }
+.trava.vermelha .trava-tit { color: #ff8a9a; }
+.trava.vermelha .trava-sub { color: #ffb3bd; font-weight: 600; }
+.trava.vermelha .trava-btn { background: #ff5468; color: #1a0207; }
+
 /* ---------- tablet / celular ---------- */
 @media (max-width: 1100px) {
   .hud { grid-template-columns: 1fr; height: auto; min-height: 100dvh; padding: 10px 12px 96px; }

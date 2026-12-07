@@ -415,7 +415,8 @@ async function cerebro(txt) {
     }
     if (data?.erro) throw new Error(data.erro);
     if (data?.tarefas?.length) db.recarregar?.().catch(() => {});
-    return data.resposta + (data.fontes?.length ? "\n\nFontes: " + data.fontes.slice(0, 3).map(f => f.titulo).join(" · ") : "");
+    const dom = data.checagem?.dominios?.length ? data.checagem.dominios : (data.fontes || []).map(f => { try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean);
+    return data.resposta + (dom.length ? "\n\nFontes: " + [...new Set(dom)].slice(0, 4).join(" · ") : "");
   } catch (e) {
     return "Senhor, não consegui consultar o cérebro agora (" + (e.message || e) + ").";
   }
@@ -451,6 +452,7 @@ function interpretar(txt) {
   }
   const tf = txt.match(/^\s*(?:jarvis[\s,]*)?(nova tarefa|tarefa|crie uma tarefa|criar tarefa|melhoria|sugest[aã]o de melhoria|pe[cç]a (?:ao|pro|para o) claude|pede (?:ao|pro|para o) claude)[\s:,-]+(.+)$/i);
   if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
+  if (/(tentativa|intrus|acesso indevido|quem tentou)/.test(t)) return tentativasAcesso();
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
     const p = pendentesFila();
     return p.length ? `${p.length} tarefa(s) na fila do Claude:\n` + p.map(x => "• " + x.texto).join("\n") : "A fila está vazia. Tudo que você pediu já foi tratado.";
@@ -612,9 +614,12 @@ function alternarSentinela(liga) {
 }
 
 let escutarDepois = false;
-function enviar(txt, op = {}) {
+async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
-  $("texto").value = ""; perguntasHoje++;
+  $("texto").value = "";
+  // cada pedido: confirma com Face ID/Touch ID que é o André (senão não executa nada)
+  if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
+  perguntasHoje++;
   estado("pensando");
   Promise.resolve().then(() => interpretar(txt))
     .then(r => { hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
@@ -629,6 +634,26 @@ function relogio() {
   $("data").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
 }
 function conexao(txt, cls) { const el = $("conexao"); el.textContent = txt; el.className = "pill " + (cls || ""); }
+async function registrarAcesso(evento, detalhe) {
+  if (db.getModo() !== "supabase") return;
+  const cli = await db.supabase();
+  await cli.from("jarvis_acessos").insert({ evento, aparelho: trava.aparelho(), detalhe: String(detalhe || "").slice(0, 300) });
+}
+const opcoesTrava = usuario => ({ usuario, sair: db.sair, registrar: registrarAcesso,
+  aoTravar: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); pausarSentinela(); },
+  aoDestravar: () => retomarSentinela(),
+  aoIntruso: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); if (rec) try { rec.abort(); } catch { /* */ }
+    pausarSentinela(); escutarDepois = false; $("conversa").innerHTML = ""; $("briefing").hidden = true; estado("mudo"); },
+  aoSairIntruso: () => { estado("pronto"); retomarSentinela(); responder("Bem-vindo de volta, senhor. A tentativa de acesso ficou registrada."); },
+});
+async function tentativasAcesso() {
+  if (db.getModo() !== "supabase") return "Na demonstração não há registro de acessos.";
+  const cli = await db.supabase();
+  const { data, error } = await cli.from("jarvis_acessos").select("em,evento,aparelho,detalhe").neq("evento", "liberado").order("em", { ascending: false }).limit(5);
+  if (error) throw new Error(error.message);
+  if (!data.length) return "Nenhuma tentativa de acesso indevido registrada, senhor.";
+  return `Últimas tentativas registradas:\n` + data.map(x => `• ${new Date(x.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${x.aparelho} · ${x.detalhe || x.evento}`).join("\n");
+}
 function telaAviso(html) { document.body.innerHTML = `<div class="aviso-tela">${html}</div>`; }
 
 async function iniciar() {
@@ -643,7 +668,8 @@ async function iniciar() {
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
     if (id && id.startsWith("cmd:")) return enviar(id.slice(4));
     const a = id && agentes().find(x => x.id === id);
-    if (a) responder(a.fala, `Status: ${a.nome}`); else ouvir();
+    if (a) { if (trava.emIntruso()) return; trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); }
+    else ouvir();
   };
   $("bSent").onclick = () => alternarSentinela(!sentinela);
   $("bFechar").onclick = e => { e.stopPropagation(); $("briefing").hidden = true; };
@@ -665,7 +691,7 @@ async function iniciar() {
   let demo = false;
   try { demo = new URLSearchParams(location.search).has("demo") || localStorage.getItem("gobbo_modo") === "demo"; } catch { /* */ }
   try {
-    if (demo) { if (new URLSearchParams(location.search).has("trava")) await trava.exigir({ usuario: "demo" });
+    if (demo) { if (new URLSearchParams(location.search).has("trava")) { await trava.exigir(opcoesTrava("demo")); trava.vigiar(opcoesTrava("demo")); }
       await db.iniciarDemo(); conexao("demonstração", "aviso"); }
     else {
       if (!(await db.bancoPronto())) {
@@ -677,10 +703,8 @@ async function iniciar() {
         const p = await db.meuPerfil();
         if (p?.papel !== "socio") return telaAviso("Acesso restrito aos sócios.");
         // Face ID / Touch ID antes de abrir qualquer dado
-        await trava.exigir({ usuario: p?.nome, sair: db.sair });
-        trava.vigiar({ usuario: p?.nome, sair: db.sair,
-          aoTravar: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); pausarSentinela(); },
-          aoDestravar: () => retomarSentinela() });
+        await trava.exigir(opcoesTrava(p?.nome));
+        trava.vigiar(opcoesTrava(p?.nome));
         await db.iniciarSupabase(); conexao("online · tempo real", "ok");
       }
     }
@@ -695,5 +719,7 @@ async function iniciar() {
   briefing();
   carregarClima(false).catch(() => {});
   carregarNoticias();
+  const q = new URLSearchParams(location.search).get("q");
+  if (q) { history.replaceState(null, "", location.pathname + location.search.replace(/([?&])q=[^&]*&?/, "$1").replace(/[?&]$/, "")); enviar(q, { voz: true }); }
 }
 iniciar();

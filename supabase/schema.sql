@@ -736,3 +736,16 @@ drop policy if exists socio_tudo on public.jarvis_tarefas;
 create policy socio_tudo on public.jarvis_tarefas for all to authenticated using (public.is_socio()) with check (public.is_socio());
 drop trigger if exists auditoria_trg on public.jarvis_tarefas;
 create trigger auditoria_trg after insert or update or delete on public.jarvis_tarefas for each row execute function public.audita();
+
+-- JARVIS · registro de acessos (modo intruso). Só inserir e ler; ninguém altera nem apaga pelo app.
+create table if not exists public.jarvis_acessos (
+  id uuid primary key default gen_random_uuid(),
+  em timestamptz not null default now(),
+  evento text not null check (evento in ('intruso','negado','liberado')),
+  aparelho text,
+  detalhe text
+);
+alter table public.jarvis_acessos enable row level security;
+create policy socio_ler on public.jarvis_acessos for select to authenticated using (public.is_socio());
+create policy socio_registrar on public.jarvis_acessos for insert to authenticated with check (public.is_socio());
+create trigger auditoria_trg after insert or update or delete on public.jarvis_acessos for each row execute function public.audita();
