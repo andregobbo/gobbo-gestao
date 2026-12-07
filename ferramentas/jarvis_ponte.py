@@ -46,7 +46,7 @@ SEGURANÇA: o André é o único usuário. Nunca peça nem repita senhas, códig
 EXECUTAR = f"""O André AUTORIZOU. Execute agora, de ponta a ponta, a alteração que foi combinada nesta conversa.
 O projeto fica em {PROJETO} (JARVIS = jarvis.html, js/jarvis*.js, css/jarvis.css; Gobbo Gestão = index.html, js/app.js e demais arquivos; banco = Supabase, só leitura por aqui).
 Regras: leia o código antes de mudar; mantenha o padrão do projeto; o repositório é PÚBLICO, então nunca coloque no código dados sigilosos (valores, nomes de clientes, telefones, chaves); não apague dados nem arquivos que não sejam do pedido; quando mudar arquivos do app, suba a versão do cache em sw.js (const CACHE = "gobbo-vNN") e VERSAO em js/app.js.
-Ao terminar: git -C {PROJETO} add dos arquivos alterados e git -C {PROJETO} commit com mensagem em português explicando a mudança (não faça push; a publicação é feita depois pelo Claude do Mac).
+Ao terminar: git -C {PROJETO} add dos arquivos alterados e git -C {PROJETO} commit com mensagem em português explicando a mudança (não faça push; a ponte confere e publica sozinha logo depois).
 Responda ao André em 2 a 4 frases simples, sem markdown: o que foi feito e o que ele vai notar. Se não deu para fazer algo, diga o quê e por quê."""
 
 SIM = re.compile(r"^\s*(jarvis[\s,]*)?(sim|pode|pode sim|pode executar|executa|execute|manda ver|manda|vai|ok|okay|autorizo|confirmo|pode fazer|faz|faça|claro|positivo|isso)\b", re.I)
@@ -210,14 +210,43 @@ def refazer_pendentes():
             REFAZER[pid]["ate"] = r["ate"]
 
 
+# o repositório é público: antes de publicar, confere se o que vai subir não tem nada sigiloso
+SIGILO = re.compile(r"(gho_|ghp_|github_pat_|sk-ant-|sk_live|service_role|eyJhbGciOi[\w-]{20,}\.[\w-]{20,}\.|BEGIN (RSA |EC )?PRIVATE KEY|senha\s*[:=]\s*\S{4,})", re.I)
+
+
+def publicar():
+    """Envia ao GitHub (pelo terminal, funciona com a tela bloqueada) os commits locais da main."""
+    g = lambda *a, **k: subprocess.run(["git", "-C", PROJETO, *a], capture_output=True, text=True, timeout=k.get("t", 60))
+    if g("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main":
+        return False, "não está na main"
+    if g("status", "--porcelain").stdout.strip():
+        return False, "há arquivos alterados sem commit"
+    g("fetch", "-q", "origin", t=90)
+    if g("rev-list", "--count", "main..origin/main").stdout.strip() not in ("", "0"):
+        return False, "o GitHub tem commits que o Mac ainda não tem"
+    if g("rev-list", "--count", "origin/main..main").stdout.strip() in ("", "0"):
+        return True, "nada a enviar"
+    diff = g("diff", "origin/main..main").stdout
+    if SIGILO.search("\n".join(l for l in diff.splitlines() if l.startswith("+"))):
+        return False, "o conteúdo parece ter dado sigiloso"
+    r = g("push", "-q", "origin", "main", t=180)
+    if r.returncode != 0:
+        return False, "falha no envio: " + (r.stderr or r.stdout).strip()[:200]
+    log("publicado no GitHub")
+    return True, ""
+
+
 def executar_alteracao(p, cid):
     t0 = time.time()
     try:
         resp, _ = rodar_claude(cid, "Pode executar. " + p["pergunta"], True, executar=True)
         resp = re.sub(r"^\s*(TAREFA:.*|AGUARDANDO_OK)\s*$", "", resp, flags=re.M).strip() or "Alteração concluída."
-        api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · alteração concluída", "texto": resp[:1500], "urgente": False})
-        api("POST", "/rest/v1/jarvis_tarefas", {"tipo": "tarefa", "status": "nova", "destino": "claude",
-            "texto": "Publicar no site (push pelo GitHub Desktop) a alteração que o JARVIS executou e já está em commit local: " + resp[:600]})
+        publicado, motivo = publicar()
+        fim = "\n\nPublicado no site; no iPhone, feche e abra o app para carregar." if publicado else f"\n\nFicou em commit local, sem publicar ({motivo}); o Claude do Mac revisa e publica."
+        api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · alteração concluída", "texto": (resp[:1400] + fim), "urgente": False})
+        if not publicado:
+            api("POST", "/rest/v1/jarvis_tarefas", {"tipo": "tarefa", "status": "nova", "destino": "claude",
+                "texto": f"Revisar e publicar (git push) a alteração que o JARVIS executou e está em commit local — motivo de não ter publicado: {motivo}. " + resp[:500]})
         log(f"exec ok conversa {cid[:8]} {time.time() - t0:.0f}s")
     except Exception as e:  # noqa
         msg = "demorou demais" if isinstance(e, subprocess.TimeoutExpired) else str(e)
