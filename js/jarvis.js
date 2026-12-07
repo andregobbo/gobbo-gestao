@@ -375,6 +375,20 @@ async function carregarNoticias() {
   return noticias;
 }
 
+// e-mails e agenda do Outlook: resumidos pela rotina do Claude no Mac em notas_internas "jarvis_emails" (só sócios leem)
+function caixaEmail() { try { return JSON.parse(D().notas_internas?.find(x => x.chave === "jarvis_emails")?.texto || "null"); } catch { return null; } }
+function falaEmails(curto = false) {
+  const cx = caixaEmail();
+  if (!cx) return curto ? "" : "Ainda não recebi o resumo dos seus e-mails, André. A rotina do Claude no Mac atualiza isso todo dia.";
+  const imp = cx.importantes || [], ag = (cx.agenda || []).filter(e => (e.quando || "").slice(0, 10) >= hoje());
+  const quando = new Date(cx.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  if (curto) return [imp.length ? `E-mails: ${imp.length} importante(s), ${imp.slice(0, 2).map(e => e.assunto + " (" + e.de + ")").join("; ")}.` : "",
+    ag.length ? `Agenda: ${ag.slice(0, 3).map(e => e.titulo + " " + e.quando.slice(11, 16)).join("; ")}.` : ""].filter(Boolean).join(" ");
+  return (imp.length ? `E-mails importantes (resumo de ${quando}):\n` + imp.slice(0, 6).map(e => `• ${e.assunto}, de ${e.de}: ${e.resumo}${e.acao ? " → " + e.acao : ""}`).join("\n") : `Nenhum e-mail importante no resumo de ${quando}.`)
+    + (cx.organizados ? `\n${cx.organizados}` : "")
+    + (ag.length ? `\n\nAgenda:\n` + ag.slice(0, 6).map(e => `• ${e.quando.replace("T", " ").slice(0, 16)}: ${e.titulo}`).join("\n") : "");
+}
+
 const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
 const AJUDA = "Em que posso ajudar?";
 async function bomDia(completo = true) {
@@ -389,6 +403,7 @@ async function bomDia(completo = true) {
   const partes = [`${saudacao()}, André.`, falaClima(c)];
   if (manchetes.length) partes.push((completo ? "Principais notícias para o seu negócio:\n" : "Atualização das notícias:\n") + manchetes.map(t => "• " + t + ".").join("\n"));
   if (prox.length) partes.push(`Para hoje e amanhã: ` + prox.slice(0, 4).map(e => e.texto + (e.valor ? " – " + C.brl(e.valor) : "")).join("; ") + ".");
+  const em = falaEmails(true); if (em) partes.push(em);
   const mf = metaFaturamento(), fatMes = C.resumoMes(D(), mesRef()).fat;
   if (mf.valor > 0) partes.push(fatMes >= mf.valor ? `Meta de faturamento do mês batida: ${C.brl(fatMes)}.` : `Faturamento do mês: ${C.brl(fatMes)}, ${Math.round(fatMes / mf.valor * 100)}% da meta; faltam ${C.brl(mf.valor - fatMes)}.`);
   partes.push(probl.length ? `Na gestão, ${probl.length} área(s) pedem atenção: ${probl.map(a => a.nome).join(", ")}.` : "Na gestão, todas as áreas estão em ordem.");
@@ -506,6 +521,7 @@ function interpretar(txt) {
   }
   const mt = txt.match(/meta de faturamento\s*(?:e|é|de|para|=)?\s*(.+)$/i);
   if (mt) return definirMeta(mt[1]);
+  if (/\b(e-?mails?|caixa de entrada|correio)\b/.test(t)) return falaEmails();
   if (/(calendario|agenda|vencimentos|compromissos)/.test(t)) {
     const h = hoje(), prox = eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 7) && !e.feito).sort((a, b) => a.data.localeCompare(b.data));
     return prox.length ? `Próximos 7 dias:\n` + prox.slice(0, 8).map(e => `• ${C.dataBR(e.data)}: ${e.texto}${e.valor ? " – " + C.brl(e.valor) : ""}`).join("\n") : "Nada vencendo nos próximos 7 dias.";
