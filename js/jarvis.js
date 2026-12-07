@@ -832,10 +832,25 @@ const barras = Array.from({ length: 21 }, () => { const i = document.createEleme
 })();
 
 let vozPt = null;
+// Voz MASCULINA (pedido do André: como o J.A.R.V.I.S. do filme). Ordem de preferência entre as vozes
+// masculinas em português que o iPhone/Mac trazem; a Luciana (feminina) só se não houver nenhuma masculina.
+const VOZES_MASC = ["felipe", "daniel", "reed", "eddy", "rocko", "grandpa", "antonio", "fabio", "ricardo"];
+let vozMasc = false, vozListada = false;
 function escolherVoz() {
   const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith("pt"));
-  vozPt = vs.find(v => /br/i.test(v.lang) && /(luciana|felipe|google|daniel)/i.test(v.name)) || vs.find(v => /br/i.test(v.lang)) || vs[0] || null;
+  if (!vs.length) return;
+  const br = vs.filter(v => /br/i.test(v.lang)), base = br.length ? br : vs;
+  const nome = v => v.name.toLowerCase();
+  let achou = null;
+  for (const m of VOZES_MASC) { achou = base.find(v => nome(v).includes(m) && /premium|aprimorad|enhanced/i.test(v.name)) || base.find(v => nome(v).includes(m)); if (achou) break; }
+  vozMasc = !!achou;
+  vozPt = achou || base.find(v => /luciana|google/i.test(v.name)) || base[0] || null;
+  if (!vozListada) { vozListada = true; // diagnóstico: quais vozes este aparelho tem e qual foi escolhida
+    const txt = `escolhida: ${vozPt?.name || "-"} | pt: ${vs.map(v => v.name + " (" + v.lang + ")").join(", ")}`;
+    setTimeout(() => { try { db.registrarErro("voz-lista", txt, VER_J); } catch { /* */ } }, 3000); }
 }
+// tom um pouco mais grave e ritmo calmo, no estilo do mordomo digital do filme
+const tomVoz = () => (vozMasc ? 0.92 : 0.8), ritmoVoz = r => (vozMasc ? r - 0.03 : r - 0.05);
 if ("speechSynthesis" in window) { escolherVoz(); speechSynthesis.onvoiceschanged = escolherVoz; }
 // Fala frase a frase (como os JARVIS que respondem rápido): a 1ª frase já sai enquanto o resto entra na fila,
 // a legenda mostra o que está sendo dito e o André pode interromper (Esc, tocar no planeta ou falar de novo).
@@ -863,7 +878,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j29";
+const VER_J = "j30";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 function falar(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
@@ -883,7 +898,7 @@ function falar(texto) {
   // no iPhone, falar logo depois de cancelar perde a fala: espera um instante
   setTimeout(() => partes.forEach((p, i) => {
     const u = new SpeechSynthesisUtterance(p);
-    u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
+    u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.05); u.pitch = tomVoz();
     u.onstart = () => { comecou = true; if (id === falaId) { estado("falando"); legenda(p); planeta.pulso(.8); } };
     u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
     u.onerror = () => { if (id === falaId) aoTerminarFala(); };
@@ -895,7 +910,7 @@ function falar(texto) {
 /** Resposta curta imediata enquanto o pedido demora (o JARVIS não fica mudo). */
 function falarAck(t) {
   if (!vozLigada || !("speechSynthesis" in window)) return;
-  const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.08;
+  const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.08); u.pitch = tomVoz();
   ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
   pausarSentinela(); sessaoAudio("playback"); speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), ehIOS ? 120 : 0);
 }
