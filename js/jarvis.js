@@ -5,6 +5,7 @@ import * as C from "./calc.js";
 import { criarPlaneta } from "./jarvis-planeta.js";
 import * as trava from "./jarvis-trava.js";
 import * as seg from "./jarvis-seguranca.js";
+import * as avisos from "./jarvis-avisos.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -521,6 +522,8 @@ function interpretar(txt) {
   }
   const mt = txt.match(/meta de faturamento\s*(?:e|é|de|para|=)?\s*(.+)$/i);
   if (mt) return definirMeta(mt[1]);
+  if (/(ativar|ligar|liberar|habilitar).*(notificac|avisos?)/.test(t)) return avisos.ativar();
+  if (/\b(meus avisos|avisos|notificacoes|novidades|tem algo para mim|alguma novidade)\b/.test(t)) return avisos.lerAvisos();
   if (/\b(e-?mails?|caixa de entrada|correio)\b/.test(t)) return falaEmails();
   if (/(calendario|agenda|vencimentos|compromissos)/.test(t)) {
     const h = hoje(), prox = eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 7) && !e.feito).sort((a, b) => a.data.localeCompare(b.data));
@@ -790,6 +793,9 @@ async function iniciar() {
   briefing();
   carregarClima(false).catch(() => {});
   carregarNoticias();
+  if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho }).catch(() => {});
+  navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
+  if (new URLSearchParams(location.search).has("avisos")) { history.replaceState(null, "", location.pathname); setTimeout(() => enviar("meus avisos"), 1200); }
   const q = new URLSearchParams(location.search).get("q");
   if (q) { history.replaceState(null, "", location.pathname + location.search.replace(/([?&])q=[^&]*&?/, "$1").replace(/[?&]$/, "")); enviar(q, { voz: true }); }
 }

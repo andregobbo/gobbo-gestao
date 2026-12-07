@@ -762,3 +762,8 @@ alter table public.jarvis_alertas enable row level security;
 create policy socio_ler on public.jarvis_alertas for select to authenticated using (public.is_socio());
 create policy socio_registrar on public.jarvis_alertas for insert to authenticated with check (public.is_socio());
 create trigger auditoria_trg after insert or update or delete on public.jarvis_alertas for each row execute function public.audita();
+
+-- ============ JARVIS · avisos por notificação push (07/12/2026) ============
+-- jarvis_avisos: rotinas/alertas gravam aqui; gatilho chama a Edge Function jarvis-push (pg_net) que envia aos aparelhos.
+-- jarvis_push_inscricoes: aparelhos ativados. jarvis_push_config: token + chaves VAPID (sem política: só o servidor lê).
+-- Detalhes completos na migração "jarvis_avisos_push" e "jarvis_aviso_intruso" (modo intruso vira aviso urgente).

@@ -272,3 +272,8 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
   .b-titulo { font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .arco, .luz { animation: none !important; } }
+
+/* sino de avisos */
+.sino { position: relative; }
+.sino.tem::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: #e5484d; color: #fff; font: 700 10px/16px system-ui; text-align: center; }
