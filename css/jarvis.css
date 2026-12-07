@@ -120,3 +120,11 @@ h2 small { color: var(--fraco); letter-spacing: .1em; margin-left: 6px; }
   .modulos { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .arco, .luz { animation: none !important; } }
+
+/* modo aprendizado */
+.mem-titulo { margin-top: 18px; }
+.memoria { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.memoria li { font-size: 12px; padding: 7px 10px; border-left: 3px solid #b48cff; background: rgba(40, 20, 70, .35); border-radius: 0 4px 4px 0; }
+.memoria li small { display: block; color: var(--fraco); font-size: 10px; margin-top: 2px; }
+.memoria li.vazio { color: var(--fraco); border-color: var(--borda); background: transparent; }
+.chips span.on-sempre { color: #b48cff; border-color: rgba(180, 140, 255, .5); }

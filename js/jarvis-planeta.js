@@ -167,6 +167,21 @@ export function criarPlaneta(canvas) {
     ctx.beginPath(); ctx.arc(W / 2, H / 2, R * (1.04 + amp * .06), 0, 7); ctx.stroke();
 
     aneis.forEach(a => anel(a, true));
+    // órbitas de cometa (linha fina + ponto brilhante viajando)
+    [[1.62, .95, .5, .9], [1.9, -.55, -.32, 1.7]].forEach(([r, incl, vel, fase]) => {
+      ctx.strokeStyle = rgba(cor, .28 * eb); ctx.lineWidth = 1; ctx.beginPath();
+      for (let i = 0; i <= 90; i++) {
+        const th = (i / 90) * Math.PI * 2;
+        const [x, y] = proj(rot(rot([Math.cos(th) * r, 0, Math.sin(th) * r], 0, incl), .4, inc));
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+      const th = t * vel + fase;
+      const [x, y, f] = proj(rot(rot([Math.cos(th) * r, 0, Math.sin(th) * r], 0, incl), .4, inc));
+      const gc = ctx.createRadialGradient(x, y, 0, x, y, 9 * f);
+      gc.addColorStop(0, rgba([255, 255, 255], .95 * eb)); gc.addColorStop(.3, rgba(cor, .6 * eb)); gc.addColorStop(1, rgba(cor, 0));
+      ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(x, y, 9 * f, 0, 6.3); ctx.fill();
+    });
     cs.filter(o => o.z >= 0).forEach(o => desenharConst(o, true));
     requestAnimationFrame(quadro);
   }

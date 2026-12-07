@@ -106,6 +106,10 @@ function desenhar() {
   $("alertas").innerHTML = al.length ? al.slice(0, 12).map(a => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join("")
     : `<li class="vazio">Tudo em ordem. Nenhum alerta.</li>`;
   planeta.setAgentes(agentes());
+  const mem = memoria();
+  $("memCont").textContent = mem.length ? `(${mem.length})` : "";
+  $("memoria").innerHTML = mem.length ? mem.slice(-5).reverse().map(m => `<li>${esc(m.texto)}<small>${C.dataBR(m.em)}</small></li>`).join("")
+    : `<li class="vazio">Diga “Jarvis, aprenda que …” para me ensinar algo.</li>`;
   $("agentes").innerHTML = agentes().map(a => `<div class="agente ${a.nivel}" data-id="${a.id}"><span class="luz"></span>
     <span class="nome">${esc(a.nome)}</span><span class="st">${esc(a.st)}</span></div>`).join("");
   document.querySelectorAll(".agente").forEach(el => el.onclick = () => {
@@ -137,10 +141,48 @@ function resumoGeral() {
       : "Todas as áreas estão em ordem.");
 }
 
+// ---------------- modo aprendizado: o que o André ensina fica no banco (notas_internas, só sócios) ----------------
+const CHAVE_MEM = "jarvis_memoria";
+function memoria() {
+  try { return JSON.parse(D().notas_internas?.find(x => x.chave === CHAVE_MEM)?.texto || "[]"); } catch { return []; }
+}
+async function gravarMemoria(lista) {
+  await db.salvarMuitos("notas_internas", [{ chave: CHAVE_MEM, texto: JSON.stringify(lista), atualizado_em: new Date().toISOString() }], "chave");
+}
+const palavras = t => sem(t).split(/[^a-z0-9]+/).filter(w => w.length > 3 && !["voce", "sobre", "quanto", "quando", "qual", "quais", "como", "para", "esta", "esse", "essa", "isso", "jarvis"].includes(w));
+async function aprender(txt) {
+  const fato = txt.trim().replace(/^que\s+/i, "");
+  if (fato.length < 4) return "O que você quer que eu aprenda? Diga, por exemplo: “Jarvis, aprenda que o fechamento da Levíssima é na quinta”.";
+  const lista = memoria(); lista.push({ em: hoje(), texto: fato });
+  await gravarMemoria(lista);
+  return `Aprendido. Vou lembrar que ${fato}`;
+}
+async function esquecer(txt) {
+  const ws = palavras(txt), lista = memoria();
+  const fica = lista.filter(m => !ws.length || !ws.every(w => sem(m.texto).includes(w)));
+  if (fica.length === lista.length) return "Não encontrei nada parecido na minha memória.";
+  await gravarMemoria(fica);
+  return `Esqueci ${lista.length - fica.length} lembrança(s).`;
+}
+function lembrar(txt) { // fatos ensinados que combinam com a pergunta
+  const ws = palavras(txt);
+  if (!ws.length) return [];
+  return memoria().map(m => ({ m, n: ws.filter(w => sem(m.texto).includes(w)).length })).filter(x => x.n > 0)
+    .sort((a, b) => b.n - a.n).slice(0, 3).map(x => x.m.texto);
+}
+
 // Entende várias perguntas na mesma frase ("faturamento e bônus") e responde cada uma.
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (/(abrir|abre) .*(app|sistema|gestao)/.test(t)) { setTimeout(() => location.href = "index.html", 1200); return "Abrindo o Gobbo Gestão."; }
+  const ap = txt.match(/^\s*(?:jarvis[\s,]*)?(?:aprenda|aprende|memorize|guarde|anote|lembre-se|lembre|grave)\s+(?:que\s+|isso:?\s*)?(.*)$/i);
+  if (ap) return aprender(ap[1]);
+  const es = txt.match(/^\s*(?:jarvis[\s,]*)?(?:esqueca|esqueça|apague da memoria|apague da memória)\s+(?:que\s+)?(.*)$/i);
+  if (es) return esquecer(es[1]);
+  if (/(o que (voce )?(aprendeu|sabe|lembra)|sua memoria|memoria)/.test(t)) {
+    const m = memoria();
+    return m.length ? `Aprendi ${m.length} coisa(s) com você:\n` + m.slice(-8).map(x => "• " + x.texto).join("\n") : "Ainda não aprendi nada. Diga “Jarvis, aprenda que …” para me ensinar.";
+  }
   const temas = [
     [/(alerta|aviso|problema)/, () => { const al = C.alertas(D()); return al.length ? `${al.length} alerta(s). ` + al.slice(0, 5).map(a => a.texto).join(". ") + "." : "Nenhum alerta no momento."; }],
     [/(frete|faturamento|faturou|margem|lucro)/, () => { const r = C.resumoMes(D(), ym);
@@ -157,10 +199,12 @@ function interpretar(txt) {
     [/(caixa|saldo|entrada|saida|holding|empresa)/, () => ag("caixa")],
   ];
   const resp = temas.filter(([re]) => re.test(t)).map(([, f]) => f());
+  const lemb = lembrar(txt);
+  if (lemb.length) resp.push("Pelo que você me ensinou: " + lemb.join(" | "));
   if (resp.length) return resp.join("\n\n");
   if (/(resumo|status|bom dia|boa tarde|boa noite|como esta|situacao|briefing|tudo bem)/.test(t)) return resumoGeral();
   if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";
-  return "Nesta prévia eu respondo sobre: resumo, alertas, caixa, fretes, semana, Levíssima, contas, bônus, frota, motoristas e pendências. Na próxima fase vou conversar livremente e acionar os agentes.";
+  return "Ainda não sei isso. Você pode me ensinar: “Jarvis, aprenda que …”. Também respondo sobre: resumo, alertas, caixa, fretes, semana, Levíssima, contas, bônus, frota, motoristas e pendências. Na próxima fase vou conversar livremente e acionar os agentes.";
 }
 
 // ---------------- voz ----------------
@@ -276,7 +320,9 @@ function alternarSentinela(liga) {
 function enviar(txt) {
   txt = (txt || "").trim(); if (!txt) return;
   $("texto").value = "";
-  responder(interpretar(txt), txt);
+  Promise.resolve().then(() => interpretar(txt))
+    .then(r => responder(r, txt))
+    .catch(e => responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt));
 }
 
 // ---------------- início ----------------
@@ -303,7 +349,7 @@ async function iniciar() {
   $("bSent").onclick = () => alternarSentinela(!sentinela);
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
-  $("atalhos").innerHTML = ["Resumo do dia", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
+  $("atalhos").innerHTML = ["Resumo do dia", "O que você aprendeu?", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
 

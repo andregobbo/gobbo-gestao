@@ -43,7 +43,7 @@
         <div class="estado-box"><div class="onda" id="onda"></div><div id="estado" class="rotulo">pronto</div></div>
       </div>
       <div class="chips" id="chips">
-        <span data-e="ouvindo">◉ ouvindo</span><span data-e="pensando">◉ pensando</span><span data-e="falando">◉ falando</span><span id="chipSent">◉ sentinela</span>
+        <span data-e="ouvindo">◉ ouvindo</span><span data-e="pensando">◉ pensando</span><span data-e="falando">◉ falando</span><span id="chipSent">◉ sentinela</span><span class="on-sempre">◉ aprendizado</span>
       </div>
       <div id="conversa" class="conversa" aria-live="polite"></div>
       <form id="form" class="entrada" autocomplete="off">
@@ -64,6 +64,8 @@
     <section class="col dir">
       <h2>Agentes</h2>
       <div id="agentes" class="agentes"></div>
+      <h2 class="mem-titulo">Aprendizado <small id="memCont"></small></h2>
+      <ul id="memoria" class="memoria"></ul>
     </section>
   </div>
   <script type="module" src="js/jarvis.js"></script>
