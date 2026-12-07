@@ -471,11 +471,21 @@ async function bomDia(completo = true) {
   partes.push(probl.length ? `Na gestão, ${probl.length} área(s) pedem atenção: ${probl.map(a => a.nome).join(", ")}.` : "Na gestão, todas as áreas estão em ordem.");
   if (pendentesFila().length) partes.push(`Há ${pendentesFila().length} tarefa(s) na fila do Claude.`);
   partes.push(AJUDA);
-  return partes.join("\n\n");
+  const basico = partes.join("\n\n");
+  // Com o Claude do Mac ligado, o briefing é montado por ele: pesquisa as notícias do dia da região e do setor
+  // e entrega como o JARVIS do filme. Sem a ponte (ou se falhar), fica o briefing local acima.
+  if (completo && db.getModo() === "supabase" && await verPonte()) {
+    const pedido = `BRIEFING DO DIA. Monte o briefing de ${saudacao().toLowerCase()} do André, como o J.A.R.V.I.S. do Homem de Ferro: elegante, natural e objetivo, até 18 frases, sem markdown.
+Ordem: 1) comece exatamente com "${saudacao()}, André." e o clima de hoje em Americana (dados abaixo; se ele estiver em outra cidade, cite as duas); 2) pesquise na internet as notícias de HOJE (ou das últimas 24 horas) que importam para ele: região (Americana, Santa Bárbara d'Oeste, Nova Odessa, Sumaré, Campinas e RMC), setor dele (transporte rodoviário de cargas, logística, diesel e combustíveis, pedágios e rodovias paulistas, ANTT, frete) e economia (dólar, Selic, inflação); escolha até 6, uma frase cada, citando a fonte; 3) agenda, compromissos e e-mails importantes; 4) situação da gestão: faturamento e meta, áreas que pedem atenção, contas a vencer, tarefas na fila; 5) termine exatamente com "Em que posso ajudar?".
+Dados do painel para usar:\n${basico}`;
+    const r = await perguntarPonte(pedido, { historico: [], contexto: contextoGestao(), profundo: false }).catch(() => null);
+    if (r && r.length > 80) return /\?\s*$/.test(r) ? r : r + "\n\n" + AJUDA;
+  }
+  return basico;
 }
 async function saudar() {
   const k = `jarvis_saud_${hoje()}_${periodo()}`;
-  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); return bomDia(periodo() === "manha"); }
+  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); ackEspecial = `${saudacao()}, André. Estou preparando o seu briefing do dia.`; return bomDia(periodo() === "manha"); }
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
 const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, André. ${AJUDA}`;
@@ -869,7 +879,7 @@ function alternarSentinela(liga) {
   else { pausarSentinela(); estado("pronto"); }
 }
 
-let escutarDepois = false, conversaNova = false;
+let escutarDepois = false, conversaNova = false, ackEspecial = "";
 const ACKS = ["Um instante, André.", "Verificando, André.", "Só um momento, André.", "Já vejo isso, André."];
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
@@ -885,8 +895,9 @@ async function enviar(txt, op = {}) {
   if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
   perguntasHoje++;
   estado("pensando");
-  const ack = setTimeout(() => { $("subEstado").textContent = "verificando…"; if (porVoz) falarAck(ACKS[perguntasHoje % ACKS.length]); }, 1300);
-  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if (porVoz) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
+  ackEspecial = "";
+  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1300);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if (porVoz && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
   Promise.resolve().then(() => interpretar(txt))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
