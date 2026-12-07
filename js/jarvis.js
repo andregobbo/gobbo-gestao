@@ -453,14 +453,15 @@ function falaEmails(curto = false) {
 }
 
 const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
-const AJUDA = "Em que posso ajudar?";
+const AJUDA = "Em que posso ser útil?";
 // Ciclo de conversa (como o JARVIS do filme): chamou → "Pois não, André. Em que posso ajudar?" → diálogo →
 // toda resposta termina perguntando se precisa de mais alguma coisa → "não, obrigado" → despedida e a caixa zera.
-const FECHOS = ["Precisa de mais alguma coisa, André, ou podemos encerrar?", "Posso ajudar em mais alguma coisa, André, ou encerramos por aqui?",
-  "Mais alguma coisa, André, ou damos o assunto por encerrado?"];
-const DESPEDIDAS = ["Perfeito, André. Assunto encerrado e registrado no Claude. Estarei à disposição.",
-  "Muito bem, André. Conversa encerrada e registrada no Claude. Quando precisar, é só me chamar.",
-  "Certo, André. Encerrando por aqui; ficou tudo registrado no Claude. Às suas ordens."];
+// Tom do J.A.R.V.I.S. dos filmes: mordomo refinado, calmo e preciso, humor seco e discreto, frases curtas.
+const FECHOS = ["Mais alguma solicitação, André, ou posso encerrar a sessão?", "Deseja algo mais, André, ou concluo o atendimento?",
+  "Algo mais em que eu possa ser útil, André, ou encerramos por aqui?"];
+const DESPEDIDAS = ["Muito bem, André. Sessão encerrada e registrada no Claude. Permaneço em espera.",
+  "Entendido, André. Conversa arquivada no Claude. Estarei à disposição quando precisar.",
+  "Perfeitamente, André. Encerrando a sessão; tudo devidamente registrado. Às suas ordens."];
 let aguardandoMais = false, nFecho = 0;
 const umDe = l => l[Math.floor(Math.random() * l.length)];
 function fecho(r) {
@@ -492,7 +493,7 @@ async function bomDia(completo = true) {
   // e entrega como o JARVIS do filme. Sem a ponte (ou se falhar), fica o briefing local acima.
   if (completo && db.getModo() === "supabase" && await verPonte()) {
     const pedido = `BRIEFING DO DIA. Monte o briefing de ${saudacao().toLowerCase()} do André, como o J.A.R.V.I.S. do Homem de Ferro: elegante, natural e objetivo, até 18 frases, sem markdown.
-Ordem: 1) comece exatamente com "${saudacao()}, André." e o clima de hoje em Americana (dados abaixo; se ele estiver em outra cidade, cite as duas); 2) pesquise na internet as notícias de HOJE (ou das últimas 24 horas) que importam para ele: região (Americana, Santa Bárbara d'Oeste, Nova Odessa, Sumaré, Campinas e RMC), setor dele (transporte rodoviário de cargas, logística, diesel e combustíveis, pedágios e rodovias paulistas, ANTT, frete) e economia (dólar, Selic, inflação); escolha até 6, uma frase cada, citando a fonte; 3) agenda, compromissos e e-mails importantes; 4) situação da gestão: faturamento e meta, áreas que pedem atenção, contas a vencer, tarefas na fila; 5) termine exatamente com "Em que posso ajudar?".
+Ordem: 1) comece exatamente com "${saudacao()}, André." e o clima de hoje em Americana (dados abaixo; se ele estiver em outra cidade, cite as duas); 2) pesquise na internet as notícias de HOJE (ou das últimas 24 horas) que importam para ele: região (Americana, Santa Bárbara d'Oeste, Nova Odessa, Sumaré, Campinas e RMC), setor dele (transporte rodoviário de cargas, logística, diesel e combustíveis, pedágios e rodovias paulistas, ANTT, frete) e economia (dólar, Selic, inflação); escolha até 6, uma frase cada, citando a fonte; 3) agenda, compromissos e e-mails importantes; 4) situação da gestão: faturamento e meta, áreas que pedem atenção, contas a vencer, tarefas na fila; 5) termine exatamente com "Em que posso ser útil?".
 Dados do painel para usar:\n${basico}`;
     const r = await perguntarPonte(pedido, { historico: [], contexto: contextoGestao(), profundo: false }).catch(() => null);
     if (r && r.length > 80) return /\?\s*$/.test(r) ? r : r + "\n\n" + AJUDA;
@@ -525,7 +526,8 @@ async function saudar() {
   if (await primeiraDoDia()) return climaDoDia();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
-const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, André. ${AJUDA}`;
+const CHAMADOS = ["Pois não, André.", "À disposição, André.", "Estou aqui, André.", "Sistemas online, André."];
+const chamado = () => conversaNova && trava.configurada() ? `${umDe(CHAMADOS)} Identidade confirmada. Está tudo bem? ${AJUDA}` : `${umDe(CHAMADOS)} ${AJUDA}`;
 
 // ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
 const hist = [];
@@ -644,7 +646,7 @@ async function cerebro(txt) {
       const r = await perguntarPonte(txt, corpo);
       if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
       if (ultimoErroPonte === "dormindo" && !chaveNuvem) { linkClaude = txt; return DORMINDO; }
-      if (!chaveNuvem) return "André, o Claude do Mac não conseguiu responder agora" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Tente de novo em instantes.";
+      if (!chaveNuvem) return "André, detectei uma falha ao consultar o Claude do Mac" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Recomendo tentar novamente em instantes.";
     } else if (!chaveNuvem) {
       const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
         historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo });
@@ -662,7 +664,7 @@ async function cerebro(txt) {
     const dom = data.checagem?.dominios?.length ? data.checagem.dominios : (data.fontes || []).map(f => { try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean);
     return data.resposta + (dom.length ? "\n\nFontes: " + [...new Set(dom)].slice(0, 4).join(" · ") : "");
   } catch (e) {
-    return "André, não consegui consultar o cérebro agora (" + (e.message || e) + ").";
+    return "André, não consegui estabelecer conexão com o Claude agora (" + (e.message || e) + "). Recomendo tentar novamente em instantes.";
   }
 }
 
@@ -727,7 +729,7 @@ function interpretar(txt) {
   }
   if (/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|(e )?so isso|nao,? obrigad[oa]|por enquanto e so|ate logo|ate mais|tchau|boa noite,? jarvis,? ate amanha)\b/.test(t)) {
     encerrarDepois = true;
-    return /nova conversa/.test(t) ? "Certo, André. Registrei esta conversa no Claude e abri uma nova. Em que posso ajudar?" : umDe(DESPEDIDAS);
+    return /nova conversa/.test(t) ? "Entendido, André. Sessão anterior arquivada no Claude; nova sessão iniciada. Em que posso ser útil?" : umDe(DESPEDIDAS);
   }
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
@@ -799,7 +801,7 @@ function interpretar(txt) {
   if (lemb.length) resp.push("Pelo que você me ensinou: " + lemb.join(" | "));
   if (resp.length) return resp.join("\n\n");
   if (/(resumo|status|bom dia|boa tarde|boa noite|como esta|situacao|briefing|tudo bem)/.test(t)) return resumoGeral();
-  if (/(obrigad|valeu)/.test(t)) return "Às ordens, André.";  // o fecho pergunta se precisa de mais alguma coisa
+  if (/(obrigad|valeu)/.test(t)) return umDe(["Às ordens, André.", "Sempre um prazer, André.", "Disponha, André."]);  // o fecho pergunta se precisa de mais alguma coisa
   return cerebro(txt);
 }
 
