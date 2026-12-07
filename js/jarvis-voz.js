@@ -35,6 +35,9 @@ export function desbloquear() {
 }
 
 export const ligada = () => ativa;
+// o áudio guardado no aparelho é por voz: trocou a voz, não reaproveita o áudio da anterior
+const idVoz = () => localStorage.getItem("jarvis_voz_id") || "";
+export function marcarVoz(id) { if (id) localStorage.setItem("jarvis_voz_id", id); memo.clear(); }
 export const falando = () => tocando;
 export function definir(v) { ativa = !!v; localStorage.setItem("jarvis_voz_neural", ativa ? "1" : "0"); }
 
@@ -58,13 +61,14 @@ export async function verificar() {
     const r = await chamar({ acao: "status" });
     const d = await r.json();
     if (localStorage.getItem("jarvis_voz_neural") !== "0") definir(!!(d.chave && d.voz));
+    if (d.azureVozId && d.azureVozId !== idVoz()) marcarVoz(d.azureVozId); // mesma voz no iPhone e no Mac
     return d;
   } catch { return { chave: false, voz: false }; }
 }
 
 /** Áudio de uma frase (memória → cache do aparelho → servidor). Frases repetidas não gastam de novo. */
 async function gerar(texto, rapido) {
-  const chave = (rapido ? "r|" : "q|") + texto;
+  const chave = idVoz() + "|" + (rapido ? "r|" : "q|") + texto;
   if (memo.has(chave)) return memo.get(chave);
   const pedido = (async () => {
     const url = "https://voz.jarvis.local/" + encodeURIComponent(chave);

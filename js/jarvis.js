@@ -659,11 +659,13 @@ function pedirChave(op = {}) {
     el.innerHTML = `<form class="cofre-box"><div class="cofre-tit">${op.tit || "◈ Ativar o cérebro do JARVIS"}</div>
       <div class="cofre-sub">${op.sub || "Cole aqui a chave da API da Anthropic (começa com <b>sk-ant-</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta."}</div>
       <input type="password" autocomplete="off" spellcheck="false" placeholder="${op.ph || "sk-ant-…"}" required>
+      ${op.regiao ? `<input class="regiao" type="text" autocomplete="off" spellcheck="false" value="${op.regiao}" title="Região do recurso na Azure" required>` : ""}
       <div class="cofre-acoes"><button type="button" class="trava-link">cancelar</button><button type="submit" class="trava-btn">Gravar no cofre</button></div></form>`;
     document.body.appendChild(el);
     const inp = el.querySelector("input"), fim = v => { el.remove(); res(v); };
     el.querySelector(".trava-link").onclick = () => fim(null);
-    el.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); inp.value = ""; fim(v); };
+    el.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); inp.value = "";
+      const rg = el.querySelector(".regiao"); fim(rg ? { chave: v, regiao: rg.value.trim().toLowerCase().replace(/\s+/g, "") } : v); };
     setTimeout(() => inp.focus(), 50);
   });
 }
@@ -675,10 +677,10 @@ function escolherAmostra(amostras) {
   return new Promise(res => {
     const el = document.createElement("div"); el.className = "cofre";
     el.innerHTML = `<div class="cofre-box"><div class="cofre-tit">◈ Escolha a voz do JARVIS</div>
-      <div class="cofre-sub">Toque para ouvir cada amostra e escolha a que mais combina. Se nenhuma agradar, gere outras.</div>
-      <div class="amostras">${amostras.map((a, i) => `<div class="amostra"><button type="button" class="trava-link" data-ouvir="${i}">▶ Ouvir ${i + 1}</button>
+      <div class="cofre-sub">Toque para ouvir cada amostra e escolha a que mais combina. São todas vozes masculinas brasileiras; a escolhida vira a voz fixa do JARVIS.</div>
+      <div class="amostras">${amostras.map((a, i) => `<div class="amostra"><button type="button" class="trava-link" data-ouvir="${i}">▶ ${esc(a.nome || "Ouvir " + (i + 1))}</button>
         <button type="button" class="trava-btn" data-usar="${i}">Usar esta</button></div>`).join("")}</div>
-      <div class="cofre-acoes"><button type="button" class="trava-link" data-x="cancelar">cancelar</button><button type="button" class="trava-link" data-x="outras">gerar outras</button></div></div>`;
+      <div class="cofre-acoes"><button type="button" class="trava-link" data-x="cancelar">cancelar</button><button type="button" class="trava-link" data-x="outras">ouvir de novo</button></div></div>`;
     document.body.appendChild(el);
     const fim = v => { voz.parar(); el.remove(); res(v); };
     el.querySelectorAll("[data-ouvir]").forEach(b => b.onclick = () => voz.tocarAmostra(amostras[+b.dataset.ouvir].audio));
@@ -687,31 +689,33 @@ function escolherAmostra(amostras) {
     el.querySelector('[data-x="outras"]').onclick = () => fim("outras");
   });
 }
+// Voz do JARVIS pela Microsoft Azure (camada gratuita): chave + região no cofre; escolha entre as vozes masculinas brasileiras.
 async function configurarVoz(trocar = false) {
   if (db.getModo() !== "supabase") return "André, a voz neural só funciona com o login real.";
   const st = await voz.verificar();
-  if (st.chave && st.voz && !trocar) { voz.definir(true); voz.preparar(frasesFixas()); return "Voz neural ativa, André. Para escolher outra, diga: trocar a voz."; }
-  if (!st.chave) {
-    const chave = await pedirChave({ tit: "◈ Ativar a voz do JARVIS", ph: "sk_…",
-      sub: "Cole aqui a chave da API da ElevenLabs (começa com <b>sk_</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
-    if (!chave) return "Ativação da voz cancelada, André.";
+  if (st.azure && st.voz && !trocar) { voz.definir(true); voz.preparar(frasesFixas()); return `Voz ativa, André: ${st.azureVoz || "a de sempre"}. Para escolher outra, diga: trocar a voz.`; }
+  if (!st.azure) {
+    const r0 = await pedirChave({ tit: "◈ Ativar a voz do JARVIS (Microsoft Azure)", ph: "Chave 1 do recurso de Fala", regiao: "brazilsouth",
+      sub: "Cole a <b>Chave 1</b> (KEY 1) do recurso de Fala da Azure. No segundo campo fica a <b>região</b> do recurso (deixe brazilsouth se criou no Sul do Brasil). Tudo vai para um cofre do servidor: nem o app nem o código conseguem ler de volta." });
+    if (!r0 || !r0.chave) return "Ativação da voz cancelada, André.";
     const cli = await db.supabase();
-    const { data, error } = await cli.rpc("jarvis_definir_chave_voz", { chave });
+    const { data, error } = await cli.rpc("jarvis_definir_chave_azure", { chave: r0.chave, regiao: r0.regiao || "brazilsouth" });
     if (error) return "André, não consegui gravar a chave (" + error.message + ").";
-    if (data === "formato") return "André, essa chave não parece da ElevenLabs. Ela começa com sk_. Nada foi gravado.";
+    if (data === "formato") return "André, essa chave não parece da Azure (são 32 ou mais letras e números, sem espaços). Nada foi gravado.";
+    if (data === "regiao") return "André, a região ficou estranha. Use, por exemplo, brazilsouth. Nada foi gravado.";
   }
   for (;;) {
-    $("subEstado").textContent = "gerando as amostras de voz…";
-    const r = await voz.chamar({ acao: "desenhar" }); const d = await r.json().catch(() => ({}));
+    $("subEstado").textContent = "gerando as amostras das vozes brasileiras…";
+    const r = await voz.chamar({ acao: "amostras_azure" }); const d = await r.json().catch(() => ({}));
     $("subEstado").textContent = "";
-    if (!r.ok || !d.amostras?.length) return "André, a ElevenLabs não gerou as amostras (" + (d.erro || r.status) + ").";
+    if (!r.ok || !d.amostras?.length) return "André, a Azure não gerou as amostras (" + (d.erro || r.status) + "). Confira se a chave e a região estão certas e diga: trocar a voz.";
     const id = await escolherAmostra(d.amostras);
     if (id === "outras") continue;
     if (!id) return "Escolha cancelada, André. Mantive a voz atual.";
-    const r2 = await voz.chamar({ acao: "escolher", id }); const d2 = await r2.json().catch(() => ({}));
+    const r2 = await voz.chamar({ acao: "escolher_azure", id }); const d2 = await r2.json().catch(() => ({}));
     if (!r2.ok || !d2.ok) return "André, não consegui gravar a voz escolhida (" + (d2.erro || r2.status) + ").";
-    voz.definir(true); voz.preparar(frasesFixas());
-    return "Voz configurada, André. A partir de agora, é assim que eu me apresento.";
+    voz.definir(true); voz.marcarVoz(id); voz.preparar(frasesFixas());
+    return "Prontinho, André! Essa agora é a minha voz, todo santo dia. Gostou do novo eu?";
   }
 }
 async function configurarCerebro() {
@@ -991,7 +995,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j33";
+const VER_J = "j34";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {

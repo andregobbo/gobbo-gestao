@@ -1,4 +1,5 @@
-// JARVIS · voz neural (ElevenLabs). Só sócio logado usa. A chave da ElevenLabs e o código da voz escolhida
+// JARVIS · voz neural. Provedor principal: Microsoft Azure Speech (camada gratuita F0, 500 mil caracteres/mês,
+// voz brasileira fixa = identidade do JARVIS). Reserva: ElevenLabs (exige plano pago para criar voz). Só sócio logado usa. A chave da ElevenLabs e o código da voz escolhida
 // ficam no cofre public.jarvis_segredos (o app não lê de volta; só esta função, com a service role).
 // Ações:
 //   status    → { chave, voz }
@@ -34,12 +35,59 @@ Deno.serve(async (req) => {
   if (socio !== true) return json({ erro: "acesso restrito aos sócios" }, 403);
 
   const adm = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: seg } = await adm.from("jarvis_segredos").select("nome, valor").in("nome", ["elevenlabs", "elevenlabs_voz"]);
-  const chave = seg?.find((s) => s.nome === "elevenlabs")?.valor || "";
-  const voz = seg?.find((s) => s.nome === "elevenlabs_voz")?.valor || "";
+  const { data: seg } = await adm.from("jarvis_segredos").select("nome, valor")
+    .in("nome", ["elevenlabs", "elevenlabs_voz", "azure_fala", "azure_regiao", "azure_voz"]);
+  const val = (n: string) => seg?.find((s) => s.nome === n)?.valor || "";
+  const chave = val("elevenlabs"), voz = val("elevenlabs_voz");
+  const az = { chave: val("azure_fala"), regiao: val("azure_regiao"), voz: val("azure_voz") };
   const corpo = await req.json().catch(() => ({}));
   const acao = corpo.acao || "falar";
-  if (acao === "status") return json({ chave: !!chave, voz: !!voz });
+  if (acao === "status") return json({ chave: !!(az.chave || chave), voz: !!((az.chave && az.voz) || voz), azure: !!az.chave, azureVoz: az.voz ? az.voz.replace(/^pt-BR-|Neural$/g, "") : "", azureVozId: az.voz });
+
+  // ---------------- Azure ----------------
+  const ssml = (nome: string, texto: string) => {
+    const esc = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR"><voice name="${nome}">` +
+      `<prosody rate="+6%" pitch="-2%">${esc}</prosody></voice></speak>`;
+  };
+  const falarAzure = (nome: string, texto: string) => fetch(`https://${az.regiao}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: { "Ocp-Apim-Subscription-Key": az.chave, "Content-Type": "application/ssml+xml",
+      "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "User-Agent": "jarvis-gobbo" },
+    body: ssml(nome, texto),
+  });
+  const b64 = (buf: ArrayBuffer) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+
+  if (acao === "amostras_azure") {
+    if (!az.chave) return json({ semChave: true }, 400);
+    const l = await fetch(`https://${az.regiao}.tts.speech.microsoft.com/cognitiveservices/voices/list`, { headers: { "Ocp-Apim-Subscription-Key": az.chave } });
+    if (!l.ok) return json({ erro: "Azure " + l.status + ": " + (await l.text()).slice(0, 200) }, 502);
+    const todas = await l.json() as { ShortName: string; Locale: string; Gender: string; LocalName?: string }[];
+    const masc = todas.filter((v) => v.Locale === "pt-BR" && v.Gender === "Male");
+    // as mais naturais primeiro (multilíngues/HD), depois as demais
+    masc.sort((a, b) => Number(/Multilingual|HD/.test(b.ShortName)) - Number(/Multilingual|HD/.test(a.ShortName)));
+    const escolhidas = masc.slice(0, 8);
+    const amostras = [];
+    for (const v of escolhidas) {
+      const r = await falarAzure(v.ShortName, AMOSTRA);
+      if (r.ok) amostras.push({ id: v.ShortName, nome: v.LocalName || v.ShortName.replace(/^pt-BR-|Neural$/g, ""), audio: b64(await r.arrayBuffer()) });
+    }
+    if (!amostras.length) return json({ erro: "nenhuma voz masculina em português disponível nessa região" }, 502);
+    return json({ amostras, provedor: "azure" });
+  }
+  if (acao === "escolher_azure") {
+    if (!/^pt-BR-[A-Za-z0-9:-]+$/.test(String(corpo.id || ""))) return json({ erro: "voz inválida" }, 400);
+    await adm.from("jarvis_segredos").upsert({ nome: "azure_voz", valor: String(corpo.id), atualizado_em: new Date().toISOString() });
+    return json({ ok: true });
+  }
+  if (acao === "falar" && az.chave && az.voz) {
+    const texto = String(corpo.texto || "").slice(0, 1500).trim();
+    if (!texto) return json({ erro: "sem texto" }, 400);
+    const r = await falarAzure(az.voz, texto);
+    if (r.ok) return new Response(r.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
+    if (!chave || !voz) return json({ erro: "Azure " + r.status + ": " + (await r.text()).slice(0, 200) }, 502);
+    // Azure falhou e há ElevenLabs configurada: segue para ela abaixo
+  }
   if (!chave) return json({ semChave: true }, 400);
   const h = { "xi-api-key": chave, "Content-Type": "application/json" };
 
