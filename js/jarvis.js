@@ -484,8 +484,9 @@ Dados do painel para usar:\n${basico}`;
   return basico;
 }
 async function saudar() {
-  const k = `jarvis_saud_${hoje()}_${periodo()}`;
-  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); ackEspecial = `${saudacao()}, André. Estou preparando o seu briefing do dia.`; return bomDia(periodo() === "manha"); }
+  // briefing completo só na primeira saudação do dia; as seguintes são só cumprimento
+  const k = `jarvis_saud_${hoje()}`;
+  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); ackEspecial = `${saudacao()}, André. Estou preparando o seu briefing do dia.`; return bomDia(true); }
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
 const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, André. ${AJUDA}`;
