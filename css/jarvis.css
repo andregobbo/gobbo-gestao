@@ -288,3 +288,11 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
   background: rgba(3,10,18,.82); border: 1px solid rgba(120,200,255,.25); border-radius: 10px; padding: 6px 12px; box-shadow: 0 4px 18px rgba(0,0,0,.5);
   opacity: 0; transform: translate(-50%, 4px); transition: opacity .2s, transform .2s; pointer-events: none; z-index: 3; }
 .legenda.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
+
+/* janela do cofre (chave do cérebro) */
+.cofre { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(2,8,14,.78); backdrop-filter: blur(6px); }
+.cofre-box { width: min(440px, 92vw); background: #07131d; border: 1px solid rgba(120,200,255,.35); border-radius: 14px; padding: 18px; display: grid; gap: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+.cofre-tit { font-weight: 700; letter-spacing: .06em; color: #bfe6ff; }
+.cofre-sub { font-size: 13px; color: #9fb7c9; line-height: 1.45; }
+.cofre-box input { font: inherit; padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(120,200,255,.35); background: #030b12; color: #eaf6ff; }
+.cofre-acoes { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }

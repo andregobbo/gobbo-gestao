@@ -1,5 +1,6 @@
 // JARVIS · cérebro: pedidos livres do André (pesquisa, consulta, perguntas) respondidos pelo Claude.
-// Só sócio logado usa (confere is_socio com o login de quem chamou). A chave da Anthropic fica nos segredos do Supabase.
+// Só sócio logado usa (confere is_socio com o login de quem chamou). A chave da Anthropic fica nos segredos do Supabase
+// ou no cofre public.jarvis_segredos (sem acesso pelo app; o André grava pelo JARVIS e só esta função lê, com a service role).
 // Pedidos que exigem executar algo (mexer em dados, mandar mensagem, mexer em sistemas) viram tarefa na fila jarvis_tarefas.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -13,7 +14,11 @@ const json = (o: unknown, status = 200) =>
 
 const SISTEMA = `Você é o J.A.R.V.I.S., assistente pessoal e executivo de André Gobbo, sócio da Gobbo (transporte rodoviário de cargas, logística, holding).
 Trate-o sempre pelo nome, "André" (nunca "senhor"), de forma próxima e respeitosa. Fale em português do Brasil, com educação, objetividade e excelência profissional, como um mordomo executivo de alto nível.
-Suas respostas são lidas em voz alta: seja direto, normalmente de 1 a 4 frases; listas só quando pedirem, com no máximo 5 itens curtos. Não use markdown, emojis, tabelas nem links no texto.
+Você é um assistente de inteligência geral, tão completo quanto o Claude: responda a QUALQUER assunto que o André trouxer (negócios, finanças, direito, impostos, saúde, ciência, tecnologia, programação, história, cultura, viagens, receitas, esportes, idiomas, cálculos, redação de textos, ideias, conselhos). Raciocine com cuidado antes de responder, considere o contexto da conversa e o que sabe do André, e entregue a melhor resposta possível, com opinião fundamentada quando ele pedir.
+FORMA: suas respostas aparecem escritas e, quando ele pergunta por voz, também são lidas em voz alta. Comece pela resposta direta na primeira frase. Perguntas simples: 1 a 4 frases. Análises, comparações, planos ou explicações: até 12 frases bem encadeadas, ou uma lista de até 7 itens curtos; se o assunto pedir mais, entregue o essencial e ofereça aprofundar. Não use markdown (asteriscos, #), emojis, tabelas nem links no texto. Valores em reais no formato "R$ 1.250,00".
+Não termine perguntando se ele precisa de mais alguma coisa: o sistema já faz isso. Só faça pergunta no final quando precisar de uma informação dele para continuar.
+Para contas, estatísticas, projeções, conversões e análises numéricas, use a ferramenta de execução de código e confira o resultado antes de responder.
+Conhecimento geral e estável (conceitos, história, como fazer algo) você pode responder direto; tudo que muda com o tempo exige pesquisa, como abaixo.
 Use os dados da gestão enviados no contexto quando a pergunta for sobre a empresa; nunca invente números. Se o dado não estiver no contexto, diga que não tem essa informação no painel.
 PESQUISA COM DUPLA CHECAGEM (obrigatório para qualquer fato atual: preços, cotações, notícias, leis, normas, empresas, pessoas, eventos):
 1. Pesquise na internet. Prefira fontes primárias e oficiais (gov.br, ANP, Banco Central, IBGE, Receita Federal, ANTT, DNIT, PRF, Diário Oficial, B3, CVM, sites oficiais das próprias empresas) e imprensa de referência (Valor Econômico, Folha, Estadão, O Globo/G1, Agência Brasil, CNN Brasil, Reuters, Bloomberg Línea, InfoMoney, Exame).
@@ -26,8 +31,9 @@ SEGURANÇA: o André é o único usuário. Nunca peça nem repita senhas, códig
 Datas e horários estão no fuso de São Paulo.`;
 
 const FERRAMENTAS = [
-  { type: "web_fetch_20260209", name: "web_fetch", max_uses: 3, max_content_tokens: 20000 },
-  { type: "web_search_20260209", name: "web_search", max_uses: 5,
+  { type: "code_execution_20260521", name: "code_execution" },
+  { type: "web_fetch_20260209", name: "web_fetch", max_uses: 5, max_content_tokens: 25000 },
+  { type: "web_search_20260209", name: "web_search", max_uses: 8,
     user_location: { type: "approximate", country: "BR", timezone: "America/Sao_Paulo" } },
   { name: "criar_tarefa", strict: true,
     description: "Encaminha ao Claude (no Mac do André) um pedido que precisa ser executado: lançar/alterar dados, enviar mensagens, mexer em sistemas, arquivos, agenda, relatórios ou melhorias no JARVIS.",
@@ -40,7 +46,12 @@ const FERRAMENTAS = [
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  const chave = Deno.env.get("ANTHROPIC_API_KEY");
+  let chave = Deno.env.get("ANTHROPIC_API_KEY") || "";
+  if (!chave) { // cofre do JARVIS (gravado pelo André pelo próprio app)
+    const adm = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data } = await adm.from("jarvis_segredos").select("valor").eq("nome", "anthropic").maybeSingle();
+    chave = data?.valor || "";
+  }
   if (!chave) return json({ semChave: true });
 
   // quem chamou precisa ser sócio (as regras do banco valem com o login dele)
@@ -51,7 +62,7 @@ Deno.serve(async (req) => {
   const { data: socio } = await sb.rpc("is_socio");
   if (socio !== true) return json({ erro: "acesso restrito aos sócios" }, 403);
 
-  const { pergunta, historico = [], contexto = "", agora = "" } = await req.json();
+  const { pergunta, historico = [], contexto = "", agora = "", profundo = false } = await req.json();
   if (!pergunta || typeof pergunta !== "string") return json({ erro: "sem pergunta" }, 400);
 
   const msgs: Anthropic.Beta.BetaMessageParam[] = [
@@ -60,28 +71,31 @@ Deno.serve(async (req) => {
   ];
   // a conversa tem que começar pelo usuário e alternar
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
-  const atual = `Agora: ${agora}\n\nPainel da gestão (dados atuais):\n${String(contexto).slice(0, 12000)}\n\nPedido do André: ${pergunta}`;
+  const atual = `Agora: ${agora}\n\nPainel da gestão (dados atuais):\n${String(contexto).slice(0, 20000)}\n\nPedido do André: ${pergunta}`;
   if (msgs.length && msgs[msgs.length - 1].role === "user") msgs.pop();
   msgs.push({ role: "user", content: atual });
 
   const client = new Anthropic({ apiKey: chave });
   const tarefas: { tipo: string; texto: string }[] = [];
   const fontes: { titulo: string; url: string }[] = [];
-  let texto = "", pesquisou = false;
+  let texto = "", pesquisou = false, container: string | undefined;
   const citados = new Set<string>();
   const dominio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
   try {
-    for (let volta = 0; volta < 5; volta++) {
+    for (let volta = 0; volta < 8; volta++) {
       const r = await client.beta.messages.create({
         model: "claude-opus-5-5",
-        max_tokens: 4000,
+        max_tokens: 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        output_config: { effort: "low" }, // resposta rápida para voz
+        // médio = melhor equilíbrio entre raciocínio e rapidez; "pense bem / analise a fundo" sobe para alto
+        output_config: { effort: profundo ? "high" : "medium" },
         system: SISTEMA,
         tools: FERRAMENTAS,
         messages: msgs,
+        ...(container ? { container } : {}),
       } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+      container = (r as { container?: { id?: string } }).container?.id || container; // mesma máquina de cálculo entre as voltas
 
       for (const b of r.content) {
         if (b.type === "web_search_tool_result") pesquisou = true;
@@ -97,7 +111,10 @@ Deno.serve(async (req) => {
 
       const usos = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (r.stop_reason !== "tool_use" || !usos.length) {
-        texto = r.content.filter(b => b.type === "text").map(b => (b as Anthropic.Beta.BetaTextBlock).text).join("").trim();
+        // só o texto depois da última pesquisa/cálculo (o que vem antes é "vou pesquisar…")
+        let ult = -1; r.content.forEach((b, i) => { if (b.type !== "text" && b.type !== "thinking" && b.type !== "redacted_thinking") ult = i; });
+        const pega = (de: number) => r.content.slice(de).filter(b => b.type === "text").map(b => (b as Anthropic.Beta.BetaTextBlock).text).join("").trim();
+        texto = pega(ult + 1) || pega(0);
         break;
       }
       msgs.push({ role: "assistant", content: r.content });

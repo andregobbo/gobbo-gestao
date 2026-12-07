@@ -782,3 +782,9 @@ end $$;
 revoke all on function public.jarvis_tarefa_aviso() from public, anon, authenticated;
 drop trigger if exists jarvis_tarefa_aviso_trg on public.jarvis_tarefas;
 create trigger jarvis_tarefa_aviso_trg after update of status on public.jarvis_tarefas for each row execute function public.jarvis_tarefa_aviso();
+
+-- JARVIS · cofre da chave do cérebro (migração jarvis_cofre_cerebro). Sem políticas: só a função jarvis-cerebro lê (service role).
+create table if not exists public.jarvis_segredos (nome text primary key, valor text not null, atualizado_em timestamptz not null default now());
+alter table public.jarvis_segredos enable row level security;
+revoke all on public.jarvis_segredos from anon, authenticated;
+-- jarvis_definir_chave_cerebro(chave): sócio grava (só aceita sk-ant-…), nunca devolve o valor. jarvis_cerebro_ativo(): diz se há chave.

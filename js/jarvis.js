@@ -497,8 +497,48 @@ function contextoGestao() {
     "O que o André me ensinou: " + (memoria().slice(-15).map(m => m.texto).join("; ") || "nada"),
     "Fila do Claude: " + (pendentesFila().map(x => x.texto).join("; ") || "vazia"),
     clima ? "Clima: " + falaClima(clima) : "",
+    "E-mails e agenda do Outlook (resumo da rotina): " + (falaEmails(true) || "sem resumo"),
+    conversasRecentes ? "Conversas anteriores com o André (data e assunto): " + conversasRecentes : "",
   ];
   return linhas.filter(Boolean).join("\n");
+}
+// cérebro ativo = chave da Anthropic no cofre do JARVIS (só a função do servidor lê o valor)
+let cerebroAtivo = false, conversasRecentes = "";
+async function verificarCerebro() {
+  if (db.getModo() !== "supabase") return;
+  try {
+    const cli = await db.supabase();
+    const { data } = await cli.rpc("jarvis_cerebro_ativo"); cerebroAtivo = data === true;
+    const { data: cs } = await cli.from("jarvis_conversas").select("inicio, titulo").order("inicio", { ascending: false }).limit(8);
+    conversasRecentes = (cs || []).map(c => new Date(c.inicio).toLocaleDateString("pt-BR") + " " + c.titulo).join("; ");
+  } catch { /* sem rede: segue com o que tem */ }
+}
+/** Janela própria (campo escondido) para colar a chave; o valor vai direto ao banco e nunca aparece na tela nem no código. */
+function pedirChave() {
+  return new Promise(res => {
+    const el = document.createElement("div"); el.className = "cofre";
+    el.innerHTML = `<form class="cofre-box"><div class="cofre-tit">◈ Ativar o cérebro do JARVIS</div>
+      <div class="cofre-sub">Cole aqui a chave da API da Anthropic (começa com <b>sk-ant-</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta.</div>
+      <input type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>
+      <div class="cofre-acoes"><button type="button" class="trava-link">cancelar</button><button type="submit" class="trava-btn">Gravar no cofre</button></div></form>`;
+    document.body.appendChild(el);
+    const inp = el.querySelector("input"), fim = v => { el.remove(); res(v); };
+    el.querySelector(".trava-link").onclick = () => fim(null);
+    el.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); inp.value = ""; fim(v); };
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+async function configurarCerebro() {
+  if (db.getModo() !== "supabase") return "André, a ativação do cérebro só funciona com o login real.";
+  const chave = await pedirChave();
+  if (!chave) return "Ativação cancelada, André.";
+  const cli = await db.supabase();
+  const { data, error } = await cli.rpc("jarvis_definir_chave_cerebro", { chave });
+  if (error) return "André, não consegui gravar a chave (" + error.message + ").";
+  if (data === "formato") return "André, essa chave não parece da Anthropic. Ela começa com sk-ant-. Nada foi gravado.";
+  await verificarCerebro();
+  const teste = await cerebro("Teste de ativação: responda em uma frase que o cérebro do JARVIS está ativo.");
+  return "Chave gravada no cofre, André. " + teste;
 }
 async function cerebro(txt) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
@@ -506,11 +546,12 @@ async function cerebro(txt) {
     const cli = await db.supabase();
     const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: {
       pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
+      profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) } });
     if (error) throw error;
     if (data?.semChave) {
       await novaTarefa("tarefa", txt);
-      return "André, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas.";
+      return "André, meu cérebro ainda não foi ativado, então encaminhei o pedido ao Claude pela fila de tarefas. Para me ativar, diga “Jarvis, ativar cérebro” e cole a chave da Anthropic.";
     }
     if (data?.erro) throw new Error(data.erro);
     if (data?.tarefas?.length) db.recarregar?.().catch(() => {});
@@ -597,6 +638,9 @@ function interpretar(txt) {
   const tf = txt.match(/^\s*(?:jarvis[\s,]*)?(nova tarefa|tarefa|crie uma tarefa|criar tarefa|melhoria|sugest[aã]o de melhoria|pe[cç]a (?:ao|pro|para o) claude|pede (?:ao|pro|para o) claude)[\s:,-]+(.+)$/i);
   if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
   if (/(tentativa|intrus|acesso indevido|quem tentou)/.test(t)) return tentativasAcesso();
+  if (/(ativar|configurar|ligar|trocar|atualizar).{0,12}(cerebro|chave da anthropic|chave do claude)/.test(t)) return configurarCerebro();
+  if (cerebroAtivo && t.split(/\s+/).filter(Boolean).length >= 5
+    && !/(minhas tarefas|fila de tarefas|meus avisos|notificac|meta de faturamento|briefing|checkup|check-up|historico de conversa|ultima conversa|modo sentinela|contato de emergencia|codigo de)/.test(t)) return cerebro(txt);
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
     const p = pendentesFila();
     return p.length ? `${p.length} tarefa(s) na fila do Claude:\n` + p.map(x => "• " + x.texto).join("\n") : "A fila está vazia. Tudo que você pediu já foi tratado.";
@@ -806,10 +850,11 @@ async function enviar(txt, op = {}) {
   perguntasHoje++;
   estado("pensando");
   const ack = setTimeout(() => { $("subEstado").textContent = "verificando…"; if (porVoz) falarAck(ACKS[perguntasHoje % ACKS.length]); }, 1300);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if (porVoz) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { clearTimeout(ack); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+    .then(r => { clearTimeout(ack); clearTimeout(ack2); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
-    .catch(e => { clearTimeout(ack); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
+    .catch(e => { clearTimeout(ack); clearTimeout(ack2); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
 // ---------------- início ----------------
@@ -918,6 +963,7 @@ async function iniciar() {
   msg(resumoGeral(), "j"); // fala só depois de um toque (o navegador bloqueia voz automática)
   briefing();
   carregarClima(false).catch(() => {});
+  verificarCerebro();
   carregarNoticias();
   if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho }).catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });

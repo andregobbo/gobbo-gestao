@@ -16,7 +16,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DESTINOS = [os.path.join(RAIZ, "privado", "backups"),
             os.path.expanduser("~/Library/CloudStorage/OneDrive-Pessoal/Gobbo-Backup")]
 MANTER = 30
-PULAR = {"backups"}  # cópias internas que o próprio banco já guarda (23 MB): não entram no backup externo
+PULAR = {"backups", "jarvis_segredos", "jarvis_push_config"}  # cópias internas (23 MB) e cofres de chaves: não saem do servidor
 LOG = os.path.join(RAIZ, "privado", "backups", "backup.log")
 
 
