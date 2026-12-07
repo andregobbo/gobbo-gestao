@@ -363,3 +363,6 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
   .abas button { letter-spacing: .04em; white-space: nowrap; padding: 6px 2px; }
   .abas button small { display: none; }
 }
+/* escolha da voz do JARVIS */
+.amostras { display: grid; gap: 8px; }
+.amostra { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid rgba(120,200,255,.2); border-radius: 10px; }

@@ -6,6 +6,7 @@ import { criarPlaneta } from "./jarvis-planeta.js";
 import * as trava from "./jarvis-trava.js";
 import * as seg from "./jarvis-seguranca.js";
 import * as avisos from "./jarvis-avisos.js";
+import * as voz from "./jarvis-voz.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -594,12 +595,12 @@ async function verificarCerebro() {
   } catch { /* sem rede: segue com o que tem */ }
 }
 /** Janela própria (campo escondido) para colar a chave; o valor vai direto ao banco e nunca aparece na tela nem no código. */
-function pedirChave() {
+function pedirChave(op = {}) {
   return new Promise(res => {
     const el = document.createElement("div"); el.className = "cofre";
-    el.innerHTML = `<form class="cofre-box"><div class="cofre-tit">◈ Ativar o cérebro do JARVIS</div>
-      <div class="cofre-sub">Cole aqui a chave da API da Anthropic (começa com <b>sk-ant-</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta.</div>
-      <input type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>
+    el.innerHTML = `<form class="cofre-box"><div class="cofre-tit">${op.tit || "◈ Ativar o cérebro do JARVIS"}</div>
+      <div class="cofre-sub">${op.sub || "Cole aqui a chave da API da Anthropic (começa com <b>sk-ant-</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta."}</div>
+      <input type="password" autocomplete="off" spellcheck="false" placeholder="${op.ph || "sk-ant-…"}" required>
       <div class="cofre-acoes"><button type="button" class="trava-link">cancelar</button><button type="submit" class="trava-btn">Gravar no cofre</button></div></form>`;
     document.body.appendChild(el);
     const inp = el.querySelector("input"), fim = v => { el.remove(); res(v); };
@@ -607,6 +608,53 @@ function pedirChave() {
     el.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); inp.value = ""; fim(v); };
     setTimeout(() => inp.focus(), 50);
   });
+}
+// ---- voz neural: chave da ElevenLabs no cofre + escolha entre 3 amostras de uma voz original no estilo do filme ----
+function frasesFixas() {
+  return [...ESPERAS, ...CHAMADOS, ...["Bom dia", "Boa tarde", "Boa noite"].flatMap(s => ESPERAS_SAUDACAO.map(e => `${s}, André. ${e}`))];
+}
+function escolherAmostra(amostras) {
+  return new Promise(res => {
+    const el = document.createElement("div"); el.className = "cofre";
+    el.innerHTML = `<div class="cofre-box"><div class="cofre-tit">◈ Escolha a voz do JARVIS</div>
+      <div class="cofre-sub">Toque para ouvir cada amostra e escolha a que mais combina. Se nenhuma agradar, gere outras.</div>
+      <div class="amostras">${amostras.map((a, i) => `<div class="amostra"><button type="button" class="trava-link" data-ouvir="${i}">▶ Ouvir ${i + 1}</button>
+        <button type="button" class="trava-btn" data-usar="${i}">Usar esta</button></div>`).join("")}</div>
+      <div class="cofre-acoes"><button type="button" class="trava-link" data-x="cancelar">cancelar</button><button type="button" class="trava-link" data-x="outras">gerar outras</button></div></div>`;
+    document.body.appendChild(el);
+    const fim = v => { voz.parar(); el.remove(); res(v); };
+    el.querySelectorAll("[data-ouvir]").forEach(b => b.onclick = () => voz.tocarAmostra(amostras[+b.dataset.ouvir].audio));
+    el.querySelectorAll("[data-usar]").forEach(b => b.onclick = () => fim(amostras[+b.dataset.usar].id));
+    el.querySelector('[data-x="cancelar"]').onclick = () => fim(null);
+    el.querySelector('[data-x="outras"]').onclick = () => fim("outras");
+  });
+}
+async function configurarVoz(trocar = false) {
+  if (db.getModo() !== "supabase") return "André, a voz neural só funciona com o login real.";
+  const st = await voz.verificar();
+  if (st.chave && st.voz && !trocar) { voz.definir(true); voz.preparar(frasesFixas()); return "Voz neural ativa, André. Para escolher outra, diga: trocar a voz."; }
+  if (!st.chave) {
+    const chave = await pedirChave({ tit: "◈ Ativar a voz do JARVIS", ph: "sk_…",
+      sub: "Cole aqui a chave da API da ElevenLabs (começa com <b>sk_</b>). Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
+    if (!chave) return "Ativação da voz cancelada, André.";
+    const cli = await db.supabase();
+    const { data, error } = await cli.rpc("jarvis_definir_chave_voz", { chave });
+    if (error) return "André, não consegui gravar a chave (" + error.message + ").";
+    if (data === "formato") return "André, essa chave não parece da ElevenLabs. Ela começa com sk_. Nada foi gravado.";
+  }
+  for (;;) {
+    $("subEstado").textContent = "gerando as amostras de voz…";
+    const r = await voz.chamar({ acao: "desenhar" }); const d = await r.json().catch(() => ({}));
+    $("subEstado").textContent = "";
+    if (!r.ok || !d.amostras?.length) return "André, a ElevenLabs não gerou as amostras (" + (d.erro || r.status) + ").";
+    const id = await escolherAmostra(d.amostras);
+    if (id === "outras") continue;
+    if (!id) return "Escolha cancelada, André. Mantive a voz atual.";
+    const r2 = await voz.chamar({ acao: "escolher", id }); const d2 = await r2.json().catch(() => ({}));
+    if (!r2.ok || !d2.ok) return "André, não consegui gravar a voz escolhida (" + (d2.erro || r2.status) + ").";
+    voz.definir(true); voz.preparar(frasesFixas());
+    return "Voz configurada, André. A partir de agora, é assim que eu me apresento.";
+  }
 }
 async function configurarCerebro() {
   if (db.getModo() !== "supabase") return "André, a ativação do cérebro só funciona com o login real.";
@@ -751,6 +799,8 @@ function interpretar(txt) {
   if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
   if (/(tentativa|intrus|acesso indevido|quem tentou)/.test(t)) return tentativasAcesso();
   if (/(ativar|configurar|ligar|trocar|atualizar).{0,12}(cerebro|chave da anthropic|chave do claude)/.test(t)) return configurarCerebro();
+  if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
+  if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   if (cerebroAtivo && t.split(/\s+/).filter(Boolean).length >= 5
     && !/(minhas tarefas|fila de tarefas|meus avisos|notificac|meta de faturamento|briefing|checkup|check-up|historico de conversa|ultima conversa|modo sentinela|contato de emergencia|codigo de)/.test(t)) return cerebro(txt);
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
@@ -878,9 +928,24 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j30";
+const VER_J = "j31";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
+// Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
+  if (!vozLigada) return false;
+  if (!voz.ligada()) return falarAparelho(texto);
+  const id = ++falaId, partes = frases(texto);
+  pausarSentinela(); sessaoAudio("playback"); estado("falando");
+  if (!ackAtivo && "speechSynthesis" in window) speechSynthesis.cancel();
+  const pulso = setInterval(() => { if (voz.falando()) planeta.pulso(.45 + Math.random() * .4); }, 170);
+  voz.falar(partes, { esperar: ackAtivo,
+    aoComecar: p => { if (id === falaId) { estado("falando"); legenda(p); } },
+    aoTerminar: () => { clearInterval(pulso); ackAtivo = false; if (id === falaId) aoTerminarFala(); },
+    aoFalhar: (resto, e) => { clearInterval(pulso); ackAtivo = false; db.registrarErro("voz-neural", String(e?.message || e), VER_J);
+      if (id === falaId) { falaId--; falarAparelho(resto.join(" ")); } } });
+  return true;
+}
+function falarAparelho(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
   const cancelou = !ackAtivo && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!ackAtivo) speechSynthesis.cancel(); // um "um instante" em andamento termina antes da resposta
@@ -909,6 +974,15 @@ function falar(texto) {
 }
 /** Resposta curta imediata enquanto o pedido demora (o JARVIS não fica mudo). */
 function falarAck(t) {
+  if (!vozLigada) return;
+  if (voz.ligada()) {
+    ackAtivo = true; pausarSentinela(); sessaoAudio("playback");
+    voz.falar([t], { rapido: true, aoTerminar: () => { ackAtivo = false; }, aoFalhar: () => { ackAtivo = false; falarAckAparelho(t); } });
+    return;
+  }
+  falarAckAparelho(t);
+}
+function falarAckAparelho(t) {
   if (!vozLigada || !("speechSynthesis" in window)) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.08); u.pitch = tomVoz();
   ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
@@ -916,8 +990,9 @@ function falarAck(t) {
 }
 /** Interrompe o JARVIS no meio da fala. */
 function calar() {
-  if (!("speechSynthesis" in window) || !(speechSynthesis.speaking || speechSynthesis.pending)) return false;
-  falaId++; ackAtivo = false; speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
+  const neural = voz.falando(), aparelho = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (!neural && !aparelho) return false;
+  falaId++; ackAtivo = false; voz.parar(); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
   return true;
 }
 
@@ -1093,6 +1168,7 @@ async function iniciar() {
   ["pointerup", "pointercancel"].forEach(ev => mic.addEventListener(ev, soltarMic));
   mic.addEventListener("contextmenu", e => e.preventDefault());
   ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, liberarVoz, { passive: true }));
+  ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, voz.desbloquear, { passive: true }));
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
@@ -1164,6 +1240,7 @@ async function iniciar() {
   { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Sistemas online. Diga “Jarvis” ou toque no microfone."; $("conversa").appendChild(el); }
   briefing();
   carregarClima(false).catch(() => {});
+  voz.verificar().then(() => voz.preparar(frasesFixas())).catch(() => {});
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
   carregarNoticias();
   if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho }).catch(() => {});
