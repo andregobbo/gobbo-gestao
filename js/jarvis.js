@@ -155,8 +155,75 @@ function desenhar() {
     const a = agentes().find(x => x.id === el.dataset.id); if (a) responder(a.fala, `Status: ${a.nome}`);
   });
   desenharFila();
+  desenharCalendario();
+  desenharObjetivos();
+  planeta.setHabilidades(habilidades());
+  const nf = pendentesFila().length; $("abaFila").textContent = nf ? `(${nf})` : "";
   subEstado();
 }
+// ---------------- calendário: vencimentos, fechamentos da Levíssima e bônus de sábado ----------------
+function eventos() {
+  const d = D(), out = [];
+  (d.despesas || []).filter(x => x.status !== "pago" && x.vencimento).forEach(x =>
+    out.push({ data: x.vencimento, texto: x.descricao || x.categoria || "Conta", valor: C.n(x.valor), tipo: "conta" }));
+  (d.semanas || []).forEach(s => out.push({ data: s.fim, texto: `Fechamento Levíssima ${s.codigo}`, tipo: "semana", feito: s.status !== "aberta" }));
+  return out;
+}
+function desenharCalendario() {
+  const h = hoje(), [y, m] = h.split("-").map(Number);
+  const ini = new Date(y, m - 1, 1), dias = new Date(y, m, 0).getDate(), pad = ini.getDay();
+  const ev = eventos(), porDia = {};
+  ev.forEach(e => { (porDia[e.data] = porDia[e.data] || []).push(e); });
+  // sábados: bônus de média
+  for (let dd = 1; dd <= dias; dd++) { const iso = `${y}-${String(m).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+    if (new Date(iso + "T12:00:00").getDay() === 6) (porDia[iso] = porDia[iso] || []).push({ data: iso, texto: "Bônus de média (14h)", tipo: "bonus" }); }
+  let html = ["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<span class="dsem">${x}</span>`).join("");
+  for (let i = 0; i < pad; i++) html += `<span class="dia fora"></span>`;
+  for (let dd = 1; dd <= dias; dd++) {
+    const iso = `${y}-${String(m).padStart(2, "0")}-${String(dd).padStart(2, "0")}`, e = porDia[iso] || [];
+    const contas = e.filter(x => x.tipo === "conta"), atras = iso < h && contas.length;
+    html += `<span class="dia${iso === h ? " hoje" : ""}${e.length ? " ev" : ""}${atras ? " alto" : ""}" title="${esc(e.map(x => x.texto + (x.valor ? " " + C.brl(x.valor) : "")).join("\n"))}">${dd}</span>`;
+  }
+  $("wCal").innerHTML = html;
+  $("calResumo").textContent = C.MESES[m - 1].toLowerCase();
+  const prox = Object.values(porDia).flat().filter(e => e.data >= h && !e.feito).sort((a, b) => a.data.localeCompare(b.data)).slice(0, 4);
+  $("calEventos").innerHTML = prox.length ? prox.map(e => `<li><b>${e.data.slice(8, 10)}/${e.data.slice(5, 7)}</b><span>${esc(e.texto)}</span><i>${e.valor ? C.brl0(e.valor) : ""}</i></li>`).join("")
+    : `<li><span class="r">Sem compromissos nos próximos dias.</span></li>`;
+}
+
+// ---------------- objetivos do mês (meta de faturamento ensinável: "Jarvis, meta de faturamento é 120 mil") ----------------
+function metas() { try { return JSON.parse(D().notas_internas?.find(x => x.chave === "jarvis_metas")?.texto || "{}"); } catch { return {}; } }
+function metaFaturamento() {
+  const m = metas(); if (m.faturamento) return { valor: m.faturamento, auto: false };
+  const ym = mesRef(); const ant = [1, 2, 3].map(k => { const d = new Date(ym + "-15T12:00:00"); d.setMonth(d.getMonth() - k); return C.resumoMes(D(), d.toISOString().slice(0, 7)).fat; }).filter(v => v > 0);
+  return { valor: ant.length ? ant.reduce((a, b) => a + b, 0) / ant.length : 0, auto: true };
+}
+async function definirMeta(txt) {
+  const m = txt.replace(/\./g, "").replace(",", ".").match(/([\d.]+)\s*(mil|k)?/i);
+  if (!m) return "Qual é o valor? Diga, por exemplo: “Jarvis, meta de faturamento é 120 mil”.";
+  const v = parseFloat(m[1]) * (m[2] ? 1000 : 1);
+  const atual = metas(); atual.faturamento = v;
+  await db.salvarMuitos("notas_internas", [{ chave: "jarvis_metas", texto: JSON.stringify(atual), atualizado_em: new Date().toISOString() }], "chave");
+  return `Meta de faturamento definida: ${C.brl(v)} por mês.`;
+}
+function desenharObjetivos() {
+  const ym = mesRef(), r = C.resumoMes(D(), ym), sd = saude(), mf = metaFaturamento();
+  const o = (nome, v, txt, det) => `<div class="obj"><div class="t"><span>${esc(nome)}</span><b>${esc(txt)}</b></div>
+    <div class="barra ${v < .5 ? "neg" : ""}"><i style="width:${Math.round(Math.min(1, Math.max(0, v)) * 100)}%"></i></div>${det ? `<small>${esc(det)}</small>` : ""}</div>`;
+  $("wObj").innerHTML = [
+    mf.valor ? o("Faturamento", r.fat / mf.valor, Math.round(r.fat / mf.valor * 100) + "%", `${C.brl0(r.fat)} de ${C.brl0(mf.valor)}${mf.auto ? " (média 3 meses)" : ""}`) : "",
+    o("Conferência dos lançamentos", sd.conferencia, Math.round(sd.conferencia * 100) + "%", "últimos 30 dias"),
+    o("Contas em dia", sd.contasEmDia, Math.round(sd.contasEmDia * 100) + "%"),
+    o("Levíssima recebida", sd.levissima, Math.round(sd.levissima * 100) + "%", "últimas 4 semanas"),
+  ].join("");
+}
+
+// habilidades no arco do modo disco: agentes + comandos
+const COMANDOS = ["Bom dia", "Checkup", "Notícias", "Clima", "Alertas", "Fila", "O que você aprendeu?", "Motoristas"];
+function habilidades() {
+  return [...agentes().map(a => ({ id: a.id, nome: a.nome, nivel: a.nivel })), ...COMANDOS.map(c => ({ id: "cmd:" + c, nome: c.replace("?", "") }))];
+}
+
 let perguntasHoje = 0;
 function subEstado() {
   const sd = saude();
@@ -183,7 +250,12 @@ function checkup() {
 }
 
 // ---------------- conversa ----------------
+function abrirAba(nome) {
+  document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === nome));
+  document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.dataset.aba === nome));
+}
 function msg(texto, quem) {
+  if (!document.querySelector('.abas [data-aba="conversa"]').classList.contains("on")) abrirAba("conversa");
   const el = document.createElement("div"); el.className = "msg " + quem; el.textContent = texto;
   $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
 }
@@ -330,6 +402,16 @@ function interpretar(txt) {
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
     const p = pendentesFila();
     return p.length ? `${p.length} tarefa(s) na fila do Claude:\n` + p.map(x => "• " + x.texto).join("\n") : "A fila está vazia. Tudo que você pediu já foi tratado.";
+  }
+  const mt = txt.match(/meta de faturamento\s*(?:e|é|de|para|=)?\s*(.+)$/i);
+  if (mt) return definirMeta(mt[1]);
+  if (/(calendario|agenda|vencimentos|compromissos)/.test(t)) {
+    const h = hoje(), prox = eventos().filter(e => e.data >= h && e.data <= C.addDias(h, 7) && !e.feito).sort((a, b) => a.data.localeCompare(b.data));
+    return prox.length ? `Próximos 7 dias:\n` + prox.slice(0, 8).map(e => `• ${C.dataBR(e.data)}: ${e.texto}${e.valor ? " – " + C.brl(e.valor) : ""}`).join("\n") : "Nada vencendo nos próximos 7 dias.";
+  }
+  if (/(objetivo|metas?\b)/.test(t)) {
+    const r = C.resumoMes(D(), mesRef()), mf = metaFaturamento(), sd = saude();
+    return `Objetivos de ${nomeMes(mesRef())}: faturamento ${mf.valor ? Math.round(r.fat / mf.valor * 100) + "% da meta (" + C.brl(mf.valor) + ")" : "sem meta"}; conferência ${Math.round(sd.conferencia * 100)}%; contas em dia ${Math.round(sd.contasEmDia * 100)}%; Levíssima recebida ${Math.round(sd.levissima * 100)}%.`;
   }
   const cid = txt.match(/minha cidade (?:e|é)\s+(.+)$/i);
   if (cid) return definirCidade(cid[1].replace(/[.!?]$/, ""));
@@ -501,6 +583,7 @@ async function iniciar() {
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
+    if (id && id.startsWith("cmd:")) return enviar(id.slice(4));
     const a = id && agentes().find(x => x.id === id);
     if (a) responder(a.fala, `Status: ${a.nome}`); else ouvir();
   };
@@ -508,11 +591,16 @@ async function iniciar() {
   $("bFechar").onclick = e => { e.stopPropagation(); $("briefing").hidden = true; };
   $("briefing").onclick = e => e.stopPropagation();
   $("busca").onclick = () => $("texto").focus();
+  document.querySelectorAll(".abas button").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+  const marcarModo = () => { const m = planeta.getModo(); document.querySelectorAll(".modo-vis button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+    document.querySelector(".planeta-box").classList.toggle("disco-on", m === "disco"); };
+  document.querySelectorAll(".modo-vis button").forEach(b => b.onclick = e => { e.stopPropagation(); planeta.setModo(b.dataset.m); marcarModo(); });
+  marcarModo();
   $("wClima").onclick = () => carregarClima(true).then(c => { if (!c) responder(falaClima(null)); }).catch(() => {});
   document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("texto").focus(); } });
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
-  $("atalhos").innerHTML = ["Bom dia", "Checkup", "Notícias", "O que você aprendeu?", "Alertas", "Caixa do mês", "Fretes do mês", "Levíssima", "Contas", "Bônus", "Motoristas"]
+  $("atalhos").innerHTML = ["Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
 

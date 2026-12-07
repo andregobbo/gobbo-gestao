@@ -139,8 +139,7 @@ button { font: inherit; }
 .rotulo { font: 600 13px var(--mono); letter-spacing: .42em; text-transform: uppercase; color: var(--cor-estado); transition: color .6s; text-shadow: 0 0 12px var(--cor-estado); }
 .sub-estado { font: 10px var(--mono); color: var(--fraco); letter-spacing: .08em; }
 
-.conversa { width: min(640px, 100%); max-height: 21vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; scrollbar-width: thin; }
-.conversa:empty { display: none; }
+.conversa { width: 100%; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 7px; padding: 2px; scrollbar-width: thin; }
 .msg { max-width: 92%; padding: 7px 11px; border-radius: 10px; white-space: pre-line; font-size: 12.5px; }
 .msg.j { align-self: flex-start; background: rgba(0, 229, 255, .06); border: 1px solid var(--borda); }
 .msg.j::before { content: "JARVIS"; display: block; font: 600 9px var(--mono); letter-spacing: .2em; color: var(--ciano); margin-bottom: 2px; }
@@ -148,6 +147,42 @@ button { font: inherit; }
 .atalhos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; justify-content: center; }
 .atalhos button { background: rgba(3, 12, 22, .6); border: 1px solid var(--borda); color: var(--fraco); border-radius: 14px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; }
 .atalhos button:hover { color: var(--ciano); border-color: var(--ciano); }
+
+/* abas da coluna direita */
+.dir { gap: 10px; }
+.abas { display: flex; gap: 4px; background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 3px; flex: none; }
+.abas button { flex: 1; background: none; border: 0; color: var(--fraco); font: 600 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 6px 4px; border-radius: 7px; cursor: pointer; }
+.abas button.on { background: rgba(0, 229, 255, .1); color: var(--ciano2); }
+.abas small { color: var(--atencao); }
+.aba { display: none; flex-direction: column; gap: 12px; min-height: 0; flex: 1; }
+.aba.on { display: flex; }
+.conversa-card { padding: 10px; }
+
+/* modo de visual (planeta / disco) */
+.modo-vis { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; border: 1px solid var(--borda2); border-radius: 14px; overflow: hidden; z-index: 2; background: rgba(5, 12, 22, .7); }
+.modo-vis button { background: none; border: 0; color: var(--fraco); font: 600 9.5px var(--mono); letter-spacing: .2em; text-transform: uppercase; padding: 4px 12px; cursor: pointer; }
+.modo-vis button.on { background: var(--cor-estado); color: #021018; }
+.briefing { top: 34px; }
+.disco-on .arcos, .disco-on .medidor { opacity: .25; }
+
+/* calendário e objetivos */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font: 10.5px var(--mono); }
+.cal .dsem { color: var(--fraco); font-size: 9px; padding-bottom: 2px; }
+.cal .dia { padding: 3px 0; border-radius: 5px; color: var(--texto); position: relative; }
+.cal .dia.fora { opacity: .2; }
+.cal .dia.hoje { background: var(--cor-estado); color: #021018; font-weight: 700; }
+.cal .dia.ev::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--atencao); }
+.cal .dia.ev.alto::after { background: var(--alto); }
+.eventos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.eventos li { display: grid; grid-template-columns: 38px 1fr auto; gap: 6px; font-size: 11px; align-items: baseline; }
+.eventos li b { font: 600 10px var(--mono); color: var(--cor-estado); }
+.eventos li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eventos li i { font-style: normal; color: var(--fraco); font: 10px var(--mono); }
+.objetivos { display: flex; flex-direction: column; gap: 8px; }
+.obj .t { display: flex; justify-content: space-between; font-size: 11px; }
+.obj .t b { font: 600 11px var(--mono); color: var(--ciano2); }
+.obj .barra { height: 5px; margin-top: 3px; }
+.obj small { color: var(--fraco); font-size: 9.5px; }
 
 /* ---------- barra de comando flutuante ---------- */
 .dock { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 10;
@@ -180,7 +215,8 @@ button { font: inherit; }
   .planeta-box { flex: none; height: 54vh; min-height: 330px; }
   .arcos { height: auto; width: 92%; }
   .col { overflow: visible; }
-  .esq { order: 2; } .dir { order: 3; }
+  .dir { order: 2; } .esq { order: 3; }
+  .conversa-card { max-height: 46vh; }
   .conversa { max-height: 34vh; }
   .modulos b { display: none; }
   .modulos a { width: 34px; }

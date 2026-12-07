@@ -29,9 +29,8 @@
 
     <aside class="col esq">
       <section class="card"><h3>Clima <small id="climaLocal"></small></h3><div id="wClima" class="clima"><span class="r">toque para ativar</span></div></section>
-      <section class="card"><h3>Caixa <small id="mesCx"></small></h3><div id="wCaixa" class="linhas"></div></section>
-      <section class="card"><h3>Logística <small id="mesRef"></small></h3><div id="kpis" class="linhas"></div></section>
-      <section class="card"><h3>Contas</h3><div id="wContas" class="linhas"></div></section>
+      <section class="card"><h3>Calendário <small id="calResumo"></small></h3><div id="wCal" class="cal"></div><ul id="calEventos" class="eventos"></ul></section>
+      <section class="card"><h3>Objetivos <small>do mês</small></h3><div id="wObj" class="objetivos"></div></section>
       <section class="card cresce"><h3>Alertas <small id="nAl"></small></h3><ul id="alertas" class="alertas"></ul></section>
       <section class="card"><h3>Notícias do setor</h3><ul id="wNoticias" class="noticias"><li class="r">carregando…</li></ul></section>
     </aside>
@@ -47,6 +46,7 @@
           <path class="arco medida fundo" d="M 330 65 A 190 190 0 0 1 330 335"/>
           <path id="arcoDir" class="arco medida" d="M 330 65 A 190 190 0 0 1 330 335"/>
         </svg>
+        <div class="modo-vis" role="group" aria-label="Visual"><button type="button" data-m="planeta">planeta</button><button type="button" data-m="disco">disco</button></div>
         <div class="medidor m-esq"><small>AGENTES OK</small><b id="gAg">–</b></div>
         <div class="medidor m-dir"><small>CONFERÊNCIA</small><b id="gConf">–</b></div>
         <div id="briefing" class="briefing" hidden>
@@ -56,15 +56,29 @@
         </div>
         <div class="estado-box"><div class="onda" id="onda"></div><div id="estado" class="rotulo">pronto</div><div class="sub-estado" id="subEstado"></div></div>
       </div>
-      <div id="conversa" class="conversa" aria-live="polite"></div>
       <div id="atalhos" class="atalhos"></div>
     </main>
 
     <aside class="col dir">
-      <section class="card"><h3>Saúde da gestão</h3><div id="gauges" class="gauges"></div></section>
-      <section class="card"><h3>Agentes</h3><div id="agentes" class="agentes"></div></section>
-      <section class="card"><h3>Fila de tarefas <small id="filaCont"></small></h3><ul id="fila" class="fila"></ul></section>
-      <section class="card cresce"><h3>Aprendizado <small id="memCont"></small></h3><ul id="memoria" class="memoria"></ul></section>
+      <nav class="abas" role="tablist">
+        <button type="button" data-aba="conversa" class="on">Conversa</button>
+        <button type="button" data-aba="gestao">Gestão</button>
+        <button type="button" data-aba="memoria">Fila & memória <small id="abaFila"></small></button>
+      </nav>
+      <div class="aba on" data-aba="conversa">
+        <section class="card cresce conversa-card"><div id="conversa" class="conversa" aria-live="polite"></div></section>
+      </div>
+      <div class="aba" data-aba="gestao">
+        <section class="card"><h3>Saúde da gestão</h3><div id="gauges" class="gauges"></div></section>
+        <section class="card"><h3>Caixa <small id="mesCx"></small></h3><div id="wCaixa" class="linhas"></div></section>
+        <section class="card"><h3>Logística <small id="mesRef"></small></h3><div id="kpis" class="linhas"></div></section>
+        <section class="card"><h3>Contas</h3><div id="wContas" class="linhas"></div></section>
+        <section class="card"><h3>Agentes</h3><div id="agentes" class="agentes"></div></section>
+      </div>
+      <div class="aba" data-aba="memoria">
+        <section class="card"><h3>Fila de tarefas <small id="filaCont"></small></h3><ul id="fila" class="fila"></ul></section>
+        <section class="card cresce"><h3>Aprendizado <small id="memCont"></small></h3><ul id="memoria" class="memoria"></ul></section>
+      </div>
     </aside>
 
     <footer class="dock">
