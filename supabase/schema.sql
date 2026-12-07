@@ -767,3 +767,18 @@ create trigger auditoria_trg after insert or update or delete on public.jarvis_a
 -- jarvis_avisos: rotinas/alertas gravam aqui; gatilho chama a Edge Function jarvis-push (pg_net) que envia aos aparelhos.
 -- jarvis_push_inscricoes: aparelhos ativados. jarvis_push_config: token + chaves VAPID (sem política: só o servidor lê).
 -- Detalhes completos na migração "jarvis_avisos_push" e "jarvis_aviso_intruso" (modo intruso vira aviso urgente).
+
+-- JARVIS · tarefa da fila concluída (ou recusada) vira aviso para o André (push + aviso ao vivo). Migração jarvis_tarefa_concluida_aviso.
+create or replace function public.jarvis_tarefa_aviso() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status in ('feita','recusada') and old.status is distinct from new.status then
+    insert into public.jarvis_avisos (origem, titulo, texto, urgente)
+    values ('fila', case when new.status = 'feita' then 'Tarefa concluída' else 'Tarefa não realizada' end,
+      left(new.texto, 140) || coalesce(' — ' || left(new.resposta, 300), ''), false);
+  end if;
+  return new;
+end $$;
+revoke all on function public.jarvis_tarefa_aviso() from public, anon, authenticated;
+drop trigger if exists jarvis_tarefa_aviso_trg on public.jarvis_tarefas;
+create trigger jarvis_tarefa_aviso_trg after update of status on public.jarvis_tarefas for each row execute function public.jarvis_tarefa_aviso();

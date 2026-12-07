@@ -282,3 +282,9 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
 .msg.voz { border-style: dashed; }
 .msg.ao-vivo { opacity: .65; font-style: italic; }
 .msg.sis { align-self: center; background: none; border: 0; font-size: 11px; opacity: .6; text-align: center; }
+
+/* legenda do que o JARVIS está falando (frase a frase); tocar interrompe */
+.legenda { position: absolute; left: 50%; bottom: 64px; width: max-content; max-width: 86%; text-align: center; font-size: 15px; line-height: 1.35; color: #eaf6ff;
+  background: rgba(3,10,18,.82); border: 1px solid rgba(120,200,255,.25); border-radius: 10px; padding: 6px 12px; box-shadow: 0 4px 18px rgba(0,0,0,.5);
+  opacity: 0; transform: translate(-50%, 4px); transition: opacity .2s, transform .2s; pointer-events: none; z-index: 3; }
+.legenda.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }

@@ -653,16 +653,47 @@ function escolherVoz() {
   vozPt = vs.find(v => /br/i.test(v.lang) && /(luciana|felipe|google|daniel)/i.test(v.name)) || vs.find(v => /br/i.test(v.lang)) || vs[0] || null;
 }
 if ("speechSynthesis" in window) { escolherVoz(); speechSynthesis.onvoiceschanged = escolherVoz; }
+// Fala frase a frase (como os JARVIS que respondem rápido): a 1ª frase já sai enquanto o resto entra na fila,
+// a legenda mostra o que está sendo dito e o André pode interromper (Esc, tocar no planeta ou falar de novo).
+let falaId = 0, ackAtivo = false;
+function legenda(t) { const el = $("legenda"); if (el) { el.textContent = t || ""; el.classList.toggle("on", !!t); } }
+const limparParaFala = t => t.replace(/\n\nFontes:[\s\S]*$/, "").replace(/[•🎙🔔]/g, "").replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". ");
+function frases(t) {
+  const ps = limparParaFala(t).split(/(?<=[.!?;])\s+|\n+/).map(x => x.trim()).filter(x => x.length > 1);
+  const out = []; for (const f of ps) { if (out.length && out[out.length - 1].length < 30) out[out.length - 1] += (/[.!?;:,]$/.test(out[out.length - 1]) ? " " : ". ") + f; else out.push(f); }
+  return out.length ? out : [limparParaFala(t)];
+}
+function aoTerminarFala() {
+  legenda(""); estado("pronto");
+  if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
+}
 function falar(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(texto.replace(/\n\nFontes:[\s\S]*$/, "").replace(/•/g, "").replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". "));
-  u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
-  u.onstart = () => estado("falando");
-  u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
-  u.onend = u.onerror = () => { estado("pronto"); if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela(); };
+  if (!ackAtivo) speechSynthesis.cancel(); // um "um instante" em andamento termina antes da resposta
+  const id = ++falaId, partes = frases(texto);
   pausarSentinela();
-  speechSynthesis.speak(u);
+  partes.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p);
+    u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.05;
+    u.onstart = () => { if (id === falaId) { estado("falando"); legenda(p); } };
+    u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
+    u.onerror = () => { if (id === falaId) aoTerminarFala(); };
+    if (i === partes.length - 1) u.onend = () => { if (id === falaId) aoTerminarFala(); };
+    speechSynthesis.speak(u);
+  });
+  return true;
+}
+/** Resposta curta imediata enquanto o pedido demora (o JARVIS não fica mudo). */
+function falarAck(t) {
+  if (!vozLigada || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = 1.08;
+  ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
+  pausarSentinela(); speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+/** Interrompe o JARVIS no meio da fala. */
+function calar() {
+  if (!("speechSynthesis" in window) || !(speechSynthesis.speaking || speechSynthesis.pending)) return false;
+  falaId++; ackAtivo = false; speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
   return true;
 }
 
@@ -694,7 +725,7 @@ function desligarMedidor() {
 function ouvir() {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
   if (ouvindo) { rec.stop(); return; }
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  calar();
   pausarSentinela();
   rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); };
@@ -735,9 +766,10 @@ function alternarSentinela(liga) {
 }
 
 let escutarDepois = false, conversaNova = false;
+const ACKS = ["Um instante, André.", "Verificando, André.", "Só um momento, André.", "Já vejo isso, André."];
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
-  porVoz = !!op.voz; if ("speechSynthesis" in window) speechSynthesis.cancel(); // nova pergunta interrompe a fala anterior
+  porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
   if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
   $("texto").value = "";
   if (trava.emIntruso()) return;
@@ -749,10 +781,11 @@ async function enviar(txt, op = {}) {
   if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
   perguntasHoje++;
   estado("pensando");
+  const ack = setTimeout(() => { $("subEstado").textContent = "verificando…"; if (porVoz) falarAck(ACKS[perguntasHoje % ACKS.length]); }, 1300);
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+    .then(r => { clearTimeout(ack); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && /(ajudar|mais alguma coisa)\?\s*$/.test(r); responder(r, txt); subEstado(); })
-    .catch(e => responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt));
+    .catch(e => { clearTimeout(ack); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
 // ---------------- início ----------------
@@ -789,7 +822,7 @@ async function iniciar() {
   $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
-    if (!vozLigada && "speechSynthesis" in window) speechSynthesis.cancel(); estado(estadoAtual); };
+    if (!vozLigada) calar(); estado(estadoAtual); };
   $("bMic").onclick = ouvir;
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
@@ -810,6 +843,16 @@ async function iniciar() {
   marcarModo();
   $("wClima").onclick = () => carregarClima(true).then(c => { if (!c) responder(falaClima(null)); }).catch(() => {});
   document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("texto").focus(); } });
+  // Mac: segurar a barra de espaço = falar (solta e ele responde); Esc = interromper a fala
+  const digitando = el => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+  let espaco = false;
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && calar()) { e.preventDefault(); return; }
+    if (e.code !== "Space" || e.repeat || digitando(document.activeElement) || trava.emIntruso()) return;
+    e.preventDefault(); espaco = true; calar(); if (!ouvindo) ouvir();
+  });
+  document.addEventListener("keyup", e => { if (e.code === "Space" && espaco) { espaco = false; if (ouvindo && rec) setTimeout(() => { try { rec.stop(); } catch { /* */ } }, 250); } });
+  $("legenda")?.addEventListener("click", () => calar());
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
   $("atalhos").innerHTML = ["Nova conversa", "Meus avisos", "Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
