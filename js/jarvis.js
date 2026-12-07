@@ -259,20 +259,13 @@ function abrirAba(nome) {
   document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === nome));
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.dataset.aba === nome));
 }
-// ---- cada conversa é separada: a tela zera quando ela termina, e o registro fica em public.jarvis_conversas ----
+// ---- cada conversa é separada: a tela zera quando ela termina, e o registro fica no Claude do Mac ----
 const CONVERSA_PARADA_MS = 3 * 60 * 1000; // 3 min sem falar nada = a conversa terminou
 const novaConv = () => ({ id: crypto.randomUUID(), inicio: new Date().toISOString(), ultima: Date.now(), msgs: [] });
 let conv = novaConv(), timerSalvar = null;
 const temPergunta = () => conv.msgs.some(m => m.quem === "u");
-async function salvarConversa(fim = false) {
-  if (!temPergunta() || db.getModo() !== "supabase" || seg.emCoacao()) return;
-  const titulo = conv.msgs.find(m => m.quem === "u").texto.slice(0, 80);
-  try {
-    const cli = await db.supabase();
-    await cli.from("jarvis_conversas").upsert({ id: conv.id, inicio: conv.inicio, fim: fim ? new Date().toISOString() : null,
-      aparelho: trava.aparelho(), titulo, mensagens: conv.msgs });
-  } catch { /* sem rede: salva na próxima mensagem */ }
-}
+// A conversa fica registrada só no Claude do Mac (o JARVIS é o entreposto): o app não guarda nada dela no banco.
+function salvarConversa() { /* nada a guardar aqui */ }
 // Conversando: no celular a caixa de conversa sobe para o topo (principal) e o planeta encolhe; ao encerrar, volta.
 function emConversa() {
   const h = document.documentElement;
@@ -280,14 +273,23 @@ function emConversa() {
   h.classList.add("conversando"); $("briefing").hidden = true;
   if (matchMedia("(max-width: 1100px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
 }
+/** Avisa a ponte que a conversa terminou: ela abre a conversa no aplicativo Claude do Mac. */
+async function fimNoClaude(id) {
+  try {
+    const cli = await db.supabase();
+    await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: "#fim", conversa: id, historico: [], contexto: "", profundo: false });
+  } catch { /* sem rede: a conversa continua guardada no Claude do Mac */ }
+}
+let perguntaDoCerebro = false; // o Claude terminou perguntando algo: a próxima fala vai para ele
 function encerrarConversa(aviso = true) {
   clearTimeout(timerSalvar);
   document.documentElement.classList.remove("conversando");
   const tinha = temPergunta();
   if (tinha) salvarConversa(true);
-  conv = novaConv(); hist.length = 0; escutarDepois = false; aguardandoMais = false;
+  if (conv.noClaude) fimNoClaude(conv.id); // a conversa vai para o aplicativo Claude (conversas recentes)
+  conv = novaConv(); perguntaDoCerebro = false; hist.length = 0; escutarDepois = false; aguardandoMais = false;
   $("conversa").innerHTML = "";
-  if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa anterior guardada no histórico. Nova conversa."; $("conversa").appendChild(el); }
+  if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa encerrada e registrada no Claude. Nova conversa."; $("conversa").appendChild(el); }
 }
 const semMd = t => String(t || "").replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
 function msg(texto, quem, voz = false) {
@@ -308,17 +310,8 @@ function falaAoVivo(texto) {
   if (!el) { el = document.createElement("div"); el.className = "msg u voz ao-vivo"; $("conversa").appendChild(el); }
   el.textContent = "🎙 " + texto + " …"; $("conversa").scrollTop = $("conversa").scrollHeight;
 }
-async function historicoConversas(abrirUltima = false) {
-  if (db.getModo() !== "supabase") return "Na demonstração não há histórico de conversas.";
-  const cli = await db.supabase();
-  const { data } = await cli.from("jarvis_conversas").select("id, inicio, titulo, mensagens").neq("id", conv.id).order("inicio", { ascending: false }).limit(abrirUltima ? 1 : 8);
-  if (!data?.length) return "Ainda não há conversas guardadas, André.";
-  const quando = d => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  if (abrirUltima) {
-    const c = data[0];
-    return `Última conversa (${quando(c.inicio)}):\n` + c.mensagens.map(m => (m.quem === "u" ? (m.voz ? "🎙 Você: " : "Você: ") : "JARVIS: ") + m.texto).join("\n");
-  }
-  return "Conversas anteriores:\n" + data.map(c => `• ${quando(c.inicio)} · ${c.titulo} (${c.mensagens.length} mensagens)`).join("\n") + "\nDiga “Jarvis, abrir a última conversa” para ver a mais recente inteira.";
+async function historicoConversas() {
+  return "André, as conversas ficam registradas no aplicativo Claude do Mac, nas conversas recentes, na pasta jarvis-conversas. Lá você vê cada uma completa e pode até continuar por lá.";
 }
 function responder(texto, pergunta) {
   if (pergunta) msg(pergunta, "u", porVoz);
@@ -455,15 +448,15 @@ const AJUDA = "Em que posso ajudar?";
 // toda resposta termina perguntando se precisa de mais alguma coisa → "não, obrigado" → despedida e a caixa zera.
 const FECHOS = ["Precisa de mais alguma coisa, André, ou podemos encerrar?", "Posso ajudar em mais alguma coisa, André, ou encerramos por aqui?",
   "Mais alguma coisa, André, ou damos o assunto por encerrado?"];
-const DESPEDIDAS = ["Perfeito, André. Assunto encerrado e registrado no histórico. Estarei à disposição.",
-  "Muito bem, André. Conversa encerrada e guardada. Quando precisar, é só me chamar.",
-  "Certo, André. Encerrando por aqui; ficou tudo registrado. Às suas ordens."];
+const DESPEDIDAS = ["Perfeito, André. Assunto encerrado e registrado no Claude. Estarei à disposição.",
+  "Muito bem, André. Conversa encerrada e registrada no Claude. Quando precisar, é só me chamar.",
+  "Certo, André. Encerrando por aqui; ficou tudo registrado no Claude. Às suas ordens."];
 let aguardandoMais = false, nFecho = 0;
 const umDe = l => l[Math.floor(Math.random() * l.length)];
 function fecho(r) {
   if (encerrarDepois || !r) { aguardandoMais = false; return r; }
   aguardandoMais = true;
-  if (/\?\s*$/.test(r)) return r; // já termina perguntando (ex.: "Em que posso ajudar?")
+  if (/\?\s*$/.test(r)) { if (perguntaDoCerebro) aguardandoMais = false; return r; } // já termina perguntando (ex.: "Em que posso ajudar?")
   return r + "\n\n" + FECHOS[nFecho++ % FECHOS.length];
 }
 async function bomDia(completo = true) {
@@ -512,7 +505,8 @@ async function primeiraDoDia() {
 }
 // Saudação do dia: só a previsão do tempo de Americana e, se ele estiver em outra cidade, também a de onde está.
 async function climaDoDia() {
-  const c = await carregarClima(true).catch(() => clima);
+  const novo = carregarClima(true).catch(() => clima);
+  const c = clima || await Promise.race([novo, new Promise(r => setTimeout(() => r(clima), 2500))]);
   briefing();
   return `${saudacao()}, André. ${falaClima(c)}\n\n${AJUDA}`;
 }
@@ -562,7 +556,7 @@ async function verPonte() {
 /** Pergunta ao Claude do Mac pela ponte. Devolve o texto ou null (ponte falhou: usa outro caminho). */
 async function perguntarPonte(txt, corpo) {
   const cli = await db.supabase();
-  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt,
+  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
     historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
   if (error) return null;
   const ate = Date.now() + 260000;
@@ -571,7 +565,7 @@ async function perguntarPonte(txt, corpo) {
     const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
     if (r?.status === "pronta") return r.resposta;
     if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
-    if (r?.status === "nova" && Date.now() - (ate - 260000) > 20000) { ponteVistaEm = 0; if (!(await verPonte())) return null; } // ninguém pegou: Mac fora
+    if (r?.status === "nova" && Date.now() - (ate - 260000) > 20000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
   }
   ultimoErroPonte = "demorou demais"; return null;
 }
@@ -582,8 +576,7 @@ async function verificarCerebro() {
     const cli = await db.supabase();
     const { data } = await cli.rpc("jarvis_cerebro_ativo"); chaveNuvem = data === true;
     ponteVistaEm = 0; await verPonte();
-    const { data: cs } = await cli.from("jarvis_conversas").select("inicio, titulo").order("inicio", { ascending: false }).limit(8);
-    conversasRecentes = (cs || []).map(c => new Date(c.inicio).toLocaleDateString("pt-BR") + " " + c.titulo).join("; ");
+
   } catch { /* sem rede: segue com o que tem */ }
 }
 /** Janela própria (campo escondido) para colar a chave; o valor vai direto ao banco e nunca aparece na tela nem no código. */
@@ -613,18 +606,35 @@ async function configurarCerebro() {
   const teste = await cerebro("Teste de ativação: responda em uma frase que o cérebro do JARVIS está ativo.");
   return "Chave gravada no cofre, André. " + teste;
 }
+let saudouAgora = false, ackFeito = false;
+const ESPERAS = ["Um instante, André. Já verifico isso para você.", "Só um momento, André. Já estou vendo.", "Pois não, André. Estou consultando agora."];
+function avisoImediato() {
+  const t = (saudouAgora ? `${saudacao()}, André. Já verifico isso para você.` : ESPERAS[perguntasHoje % ESPERAS.length]);
+  saudouAgora = false; ackFeito = true;
+  $("subEstado").textContent = "consultando o Claude…";
+  if (porVoz || vozLigada) falarAck(t);
+}
 async function cerebro(txt) {
+  avisoImediato();
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
     const corpo = { pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
-    // 1º: Claude do Mac (assinatura); 2º: cérebro da nuvem (chave); 3º: fila de tarefas
+    // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
+    // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
+    const DORMINDO = "André, o Mac está dormindo agora, então deixei sua pergunta com o Claude dele. Assim que o Mac acordar, a resposta chega aqui como aviso. Na tomada ele fica sempre acordado e responde na hora.";
     if (await verPonte()) {
       const r = await perguntarPonte(txt, corpo);
-      if (r) { db.recarregar?.().catch(() => {}); return r; }
+      if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
+      if (ultimoErroPonte === "dormindo" && !chaveNuvem) return DORMINDO;
       if (!chaveNuvem) return "André, o Claude do Mac não conseguiu responder agora" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Tente de novo em instantes.";
+    } else if (!chaveNuvem) {
+      const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
+        historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo });
+      if (error) throw error;
+      return DORMINDO;
     }
     const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: corpo });
     if (error) throw error;
@@ -688,6 +698,10 @@ function interpretar(txt) {
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
   const esperava = aguardandoMais; aguardandoMais = false;
+  if (perguntaDoCerebro) {
+    perguntaDoCerebro = false;
+    if (!/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|ate logo|ate mais|tchau)\b/.test(t)) return cerebro(txt);
+  }
   if (esperava) { // resposta à pergunta "precisa de mais alguma coisa?"
     if (/^\s*(jarvis[\s,]*)?(nao|nada|negativo|so isso|era so isso|e so|por (enquanto|hoje|agora) e so|pode encerrar|encerra[r]?( a conversa)?|pode fechar|fechou|esta (otimo|bom|certo|perfeito)|tudo certo|perfeito|obrigad[oa]|valeu|muito obrigad[oa])([\s,.!]+(nao|obrigad[oa]|muito|jarvis|por (enquanto|hoje|agora)|e so|so isso|era so isso|valeu|pode encerrar|encerra[r]?|tudo certo|perfeito))*[\s.!]*$/.test(t)) {
       encerrarDepois = true; return umDe(DESPEDIDAS);
@@ -698,7 +712,7 @@ function interpretar(txt) {
   }
   if (/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|(e )?so isso|nao,? obrigad[oa]|por enquanto e so|ate logo|ate mais|tchau|boa noite,? jarvis,? ate amanha)\b/.test(t)) {
     encerrarDepois = true;
-    return /nova conversa/.test(t) ? "Certo, André. Guardei esta conversa no histórico e abri uma nova. Em que posso ajudar?" : umDe(DESPEDIDAS);
+    return /nova conversa/.test(t) ? "Certo, André. Registrei esta conversa no Claude e abri uma nova. Em que posso ajudar?" : umDe(DESPEDIDAS);
   }
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
@@ -736,6 +750,10 @@ function interpretar(txt) {
   if (/(objetivo|metas?\b)/.test(t)) {
     const r = C.resumoMes(D(), mesRef()), mf = metaFaturamento(), sd = saude();
     return `Objetivos de ${nomeMes(mesRef())}: faturamento ${mf.valor ? Math.round(r.fat / mf.valor * 100) + "% da meta (" + C.brl(mf.valor) + ")" : "sem meta"}; conferência ${Math.round(sd.conferencia * 100)}%; contas em dia ${Math.round(sd.contasEmDia * 100)}%; Levíssima recebida ${Math.round(sd.levissima * 100)}%.`;
+  }
+  const sd = txt.match(/^\s*(?:jarvis[\s,!.]*)?(?:bom dia|boa tarde|boa noite|ol[aá]|oi)\b[\s,!.]*(?:jarvis\b[\s,!.]*)?(.*)$/i);
+  if (sd && sd[1].trim().split(/\s+/).length >= 3) { // "boa tarde, Jarvis, me passe a cotação do dólar": cumprimenta já e responde
+    saudouAgora = true; return interpretar(sd[1].trim());
   }
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
   if (/(briefing do dia|resumo da manha)/.test(t)) return bomDia(true);
@@ -977,12 +995,14 @@ async function enviar(txt, op = {}) {
   if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
   perguntasHoje++;
   estado("pensando");
-  ackEspecial = "";
-  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 700);
+  ackEspecial = ""; ackFeito = false; saudouAgora = false;
+  const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 900);
   const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 9000);
   const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck("Já estou finalizando, André."); }, 24000);
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+    .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
+      if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
+      saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
