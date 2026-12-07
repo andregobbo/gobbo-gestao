@@ -1,16 +1,26 @@
 {
-  "name": "Gobbo Investimentos – Gestão",
-  "short_name": "Gobbo",
-  "description": "Gestão da holding Gobbo Investimentos: empresas, sócios, livro-caixa, contas e a operação da Gobbo Logística.",
-  "start_url": "./",
+  "name": "J.A.R.V.I.S. · Gobbo",
+  "short_name": "JARVIS",
+  "description": "JARVIS: assistente e central de comando da Gobbo Investimentos — gestão, voz, segurança e o Gobbo Gestão.",
+  "start_url": "jarvis.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f4f7fb",
-  "theme_color": "#0a2342",
+  "background_color": "#03060c",
+  "theme_color": "#03060c",
   "lang": "pt-BR",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icons/jarvis-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/jarvis-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }

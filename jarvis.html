@@ -6,23 +6,25 @@
   <meta name="theme-color" content="#03060c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="JARVIS">
   <title>J.A.R.V.I.S. · Gobbo</title>
-  <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/jarvis-192.png">
+  <link rel="apple-touch-icon" href="icons/jarvis-180.png">
   <link rel="stylesheet" href="css/jarvis.css">
 </head>
 <body>
   <!-- Prévia (teste). Nenhum dado da empresa fica neste arquivo: tudo vem do Supabase depois do login. -->
   <div id="hud" class="hud carregando">
     <header class="topo">
-      <div class="marca"><span class="logo">◈</span><span class="sigla">JARVIS</span><span class="sub">GOBBO · MARK I</span><span class="previa">PRÉVIA</span></div>
+      <div class="marca"><span class="logo">◈</span><span class="sigla">JARVIS</span><span class="sub">GOBBO · MARK I</span></div>
       <button id="busca" class="busca" type="button"><span>⌕</span> Pergunte ou procure um comando <kbd>⌘K</kbd></button>
       <div class="acoes">
         <span id="pillEstado" class="pill estado">● pronto</span>
         <span id="conexao" class="pill">conectando…</span>
         <button id="bSent" class="btn ico off" title="Modo sentinela: fica ouvindo e responde quando você diz “Jarvis”">🛡</button>
         <button id="bVoz" class="btn ico" title="Ligar/silenciar a voz do JARVIS">🔊</button>
-        <a class="btn ico" href="index.html" title="Abrir o Gobbo Gestão">↗</a>
+        <a class="btn ico" href="index.html" title="Abrir o Gobbo Gestão (módulos completos)">▦</a>
         <div class="relogio"><span id="hora">--:--</span><span id="data"></span></div>
       </div>
     </header>

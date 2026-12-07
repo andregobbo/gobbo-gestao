@@ -737,7 +737,7 @@ async function iniciar() {
         else return telaAviso("Sem conexão com o servidor. <a href=''>Tentar de novo</a>");
       } else {
         const s = await db.sessaoAtual();
-        if (!s) return telaAviso("Entre no Gobbo Gestão primeiro e depois volte aqui.<br><br><a href='index.html'>Entrar</a>");
+        if (!s) { location.replace("index.html?jarvis"); return; }
         const p = await db.meuPerfil();
         if (p?.papel !== "socio") return telaAviso("Acesso restrito aos sócios.");
         // Face ID / Touch ID antes de abrir qualquer dado
@@ -766,3 +766,4 @@ async function iniciar() {
   if (q) { history.replaceState(null, "", location.pathname + location.search.replace(/([?&])q=[^&]*&?/, "$1").replace(/[?&]$/, "")); enviar(q, { voz: true }); }
 }
 iniciar();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

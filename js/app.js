@@ -306,7 +306,7 @@ function layout(rota, titulo, corpo, acoes = "") {
       <button id="sair">${db.getModo() === "demo" ? "Sair da demonstração" : "Sair"}</button><button class="tema" id="bTema" title="Tema claro/escuro">${{ auto: "🌓 Auto", dark: "🌙 Escuro", light: "☀️ Claro" }[temaAtual()]}</button></div></aside>
     <main><div class="mobile-top"><img src="${logo}" alt="${esc(marca)}"><button class="btn sm" id="sair2">Sair</button></div>
       ${db.emCopiaLocal() ? `<div class="card aviso"><b>Sem conexão:</b> mostrando os dados salvos neste aparelho em ${new Date(db.emCopiaLocal()).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}. Alterações ficam bloqueadas até reconectar. <button class="btn sm" onclick="location.reload()">Reconectar</button></div>` : ""}
-      <div class="topbar"><h1>${esc(titulo)}</h1>${db.getModo() === "demo" ? '<span class="demo-flag">DEMONSTRAÇÃO</span>' : ""}${socio() ? `<button class="btn" id="bBusca" title="Buscar (Ctrl+K)">🔍 <span class="so-desk">Buscar <kbd>Ctrl K</kbd></span></button>` : ""}${acoes}</div>
+      <div class="topbar"><h1>${esc(titulo)}</h1>${db.getModo() === "demo" ? '<span class="demo-flag">DEMONSTRAÇÃO</span>' : ""}${socio() ? `<a class="btn jv-btn" href="jarvis.html" title="Voltar ao JARVIS">◈ JARVIS</a>` : ""}${socio() ? `<button class="btn" id="bBusca" title="Buscar (Ctrl+K)">🔍 <span class="so-desk">Buscar <kbd>Ctrl K</kbd></span></button>` : ""}${acoes}</div>
       ${corpo}</main>
     ${socio() && ROTAS_HOLD.includes(rota) ? `<button class="fab" id="bFab" aria-label="Novo lançamento" title="Novo lançamento">+</button>` : ""}
     <nav class="bottom">${(socio() ? BOTTOM_SOCIO : menu).map(([r, i, l]) => `<a href="#${r}" class="${r === rota ? "on" : ""}"><span class="i">${i}${r === "conferir" && nConferir() ? `<b class="badge">${nConferir()}</b>` : ""}</span>${l.split(" ")[0]}</a>`).join("")}</nav>
@@ -1523,7 +1523,7 @@ window.addEventListener("hashchange", render);
 
 // ---------------- entrada ----------------
 function telaLogin(msg = "") {
-  root.innerHTML = `<div class="login"><div class="box"><img src="icons/logo.svg" alt="${esc(EMPRESA)}"><h2>Plataforma de gestão</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>Acesso exclusivo</h2>
     <form id="fLogin"><div class="fld"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div class="fld"><label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required minlength="6"></div>
     <div class="fld hidden" id="nomeBox"><label for="nm">Seu nome</label><input id="nm" autocomplete="name"></div>
@@ -1532,7 +1532,7 @@ function telaLogin(msg = "") {
     <div class="alt"><a href="#" id="toggle">Primeiro acesso? Criar acesso</a></div>
     <div class="alt"><a href="#" id="demo">Ver demonstração com os dados de setembro</a></div>
     ${msg ? `<p class="note" style="color:var(--red)">${esc(msg)}</p>` : ""}
-    <p class="note">Funciona no navegador e pode ser instalado: no celular use “Adicionar à tela inicial”.</p></div></div>`;
+    <p class="note">No iPhone: Compartilhar → “Adicionar à Tela de Início” para ter o JARVIS como app.</p></div></div>`;
   let criando = false;
   document.getElementById("toggle").onclick = e => {
     e.preventDefault(); criando = !criando;
@@ -1563,7 +1563,7 @@ const traduzErro = m => (/Invalid login/i.test(m) ? "E-mail ou senha incorretos.
   : /Database error saving new user|não autorizado/i.test(m) ? "Cadastro não autorizado. O acesso é exclusivo dos sócios da Gobbo Investimentos." : m);
 
 function telaSemBanco() {
-  root.innerHTML = `<div class="login"><div class="box"><img src="icons/logo.svg" alt="${esc(EMPRESA)}"><h2>Banco de dados ainda não configurado</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>Banco de dados ainda não configurado</h2>
     <p class="note" style="text-align:left">O projeto Supabase está conectado, mas as tabelas ainda não foram criadas. No Supabase, abra <b>SQL Editor</b> e rode
     <b>supabase/schema.sql</b> (e depois <b>seed.sql</b> para carregar setembro).</p>
     <button class="btn pri" id="demo">Abrir demonstração</button><button class="btn" style="margin-top:8px" id="again">Tentar novamente</button></div></div>`;
@@ -1577,7 +1577,7 @@ const perfilSalvo = () => { try { return JSON.parse(localStorage.getItem("gobbo_
 window.addEventListener("error", ev => db.registrarErro("tela", ev.error || ev.message, VERSAO));
 window.addEventListener("unhandledrejection", ev => db.registrarErro("promessa", ev.reason, VERSAO));
 function telaErro(titulo, e, podeCopia) {
-  root.innerHTML = `<div class="login"><div class="box"><img src="icons/logo.svg" alt="${esc(EMPRESA)}"><h2>${esc(titulo)}</h2>
+  root.innerHTML = `<div class="login"><div class="box"><div class="jv-marca"><img src="icons/jarvis.svg" alt=""><b>J.A.R.V.I.S.</b><small>${esc(EMPRESA)}</small></div><h2>${esc(titulo)}</h2>
     <p class="note" style="text-align:left">${esc(e?.message || String(e))}</p>
     <button class="btn pri" id="again">Tentar novamente</button>
     ${podeCopia ? `<button class="btn" style="margin-top:8px" id="copia">Abrir últimos dados salvos neste aparelho</button>` : ""}
@@ -1614,6 +1614,8 @@ async function iniciar() {
     etapa = "perfil";
     S.perfil = await db.meuPerfil();
     try { localStorage.setItem("gobbo_perfil", JSON.stringify(S.perfil)); } catch { /* */ }
+    // aberto pelo JARVIS (ícone do app): depois de entrar, volta direto para ele
+    if (new URLSearchParams(location.search).has("jarvis")) { location.replace("jarvis.html"); return; }
     etapa = "dados";
     await db.iniciarSupabase();
   } catch (e) {

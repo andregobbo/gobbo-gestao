@@ -226,3 +226,24 @@ td.warn { color: var(--orange); font-weight: 700; }
 .orc-in { width: 110px; text-align: right; min-height: 32px; padding: 5px 8px; }
 .anexo-l { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 tr.cc-novo td { background: var(--red-l); } tr.cc-sug td { background: var(--orange-l); }
+
+/* ---------- entrada com a identidade do JARVIS ---------- */
+.login { background: radial-gradient(circle at 50% 38%, rgba(0, 229, 255, .12), transparent 55%),
+  repeating-linear-gradient(0deg, rgba(0, 229, 255, .03) 0 1px, transparent 1px 36px),
+  repeating-linear-gradient(90deg, rgba(0, 229, 255, .03) 0 1px, transparent 1px 36px), #03060c; color: #d4eefc; }
+.login .box { background: rgba(9, 22, 36, .82); border: 1px solid rgba(0, 229, 255, .28); border-top: 1px solid rgba(0, 229, 255, .28);
+  box-shadow: 0 0 40px rgba(0, 229, 255, .12), 0 20px 50px rgba(0, 0, 0, .5); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.login h2 { color: #8ff6ff; font-weight: 500; letter-spacing: .04em; }
+.login label { color: #6f8ea3; }
+.login input { background: rgba(3, 10, 18, .8); border: 1px solid rgba(0, 229, 255, .22); color: #d4eefc; }
+.login input:focus { border-color: #00e5ff; outline: none; box-shadow: 0 0 0 3px rgba(0, 229, 255, .15); }
+.login .btn { background: rgba(0, 229, 255, .08); border-color: rgba(0, 229, 255, .3); color: #8ff6ff; }
+.login .btn.pri { background: #00e5ff; border-color: #00e5ff; color: #021018; font-weight: 700; }
+.login .alt a { color: #8ff6ff; }
+.login .note { color: #6f8ea3; }
+.jv-marca { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 18px; }
+.jv-marca img { width: 96px !important; height: 96px; margin: 0 !important; border-radius: 22px; box-shadow: 0 0 30px rgba(0, 229, 255, .35); }
+.jv-marca b { font: 600 20px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .38em; color: #8ff6ff; margin-top: 8px; text-shadow: 0 0 14px rgba(0, 229, 255, .5); }
+.jv-marca small { font: 10px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .2em; color: #6f8ea3; text-transform: uppercase; }
+.jv-btn { background: #03060c; color: #8ff6ff; border-color: rgba(0, 229, 255, .4); text-decoration: none; }
+.jv-btn:hover { box-shadow: 0 0 12px rgba(0, 229, 255, .35); }
