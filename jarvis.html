@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>J.A.R.V.I.S. · Gobbo</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/jarvis.css">
+</head>
+<body>
+  <!-- Prévia (teste). Nenhum dado da empresa fica neste arquivo: tudo vem do Supabase depois do login. -->
+  <div id="hud" class="hud carregando">
+    <header class="topo">
+      <div class="marca"><span class="sigla">J.A.R.V.I.S.</span><span class="sub">Gobbo · central de comando</span><span class="previa">PRÉVIA</span></div>
+      <div class="relogio"><span id="hora">--:--</span><span id="data"></span></div>
+      <div class="acoes">
+        <span id="conexao" class="pill">conectando…</span>
+        <button id="bVoz" class="btn" title="Ligar/desligar a voz do JARVIS">🔊 voz</button>
+        <a class="btn" href="index.html">abrir app ↗</a>
+      </div>
+    </header>
+
+    <section class="col esq">
+      <h2>Indicadores <small id="mesRef"></small></h2>
+      <div id="kpis" class="kpis"></div>
+      <h2>Alertas</h2>
+      <ul id="alertas" class="alertas"></ul>
+    </section>
+
+    <section class="centro">
+      <div class="reator" id="reator" title="Toque para falar">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="anel a1" cx="100" cy="100" r="92"/>
+          <circle class="anel a2" cx="100" cy="100" r="78"/>
+          <circle class="anel a3" cx="100" cy="100" r="64"/>
+          <circle class="nucleo" cx="100" cy="100" r="34"/>
+        </svg>
+        <div class="rotulo" id="estado">pronto</div>
+      </div>
+      <div id="conversa" class="conversa" aria-live="polite"></div>
+      <form id="form" class="entrada" autocomplete="off">
+        <button type="button" id="bMic" class="mic" title="Falar">🎙</button>
+        <input id="texto" placeholder="Pergunte: resumo, caixa, fretes, contas, bônus, alertas…">
+        <button class="btn" type="submit">enviar</button>
+      </form>
+      <div id="atalhos" class="atalhos"></div>
+    </section>
+
+    <section class="col dir">
+      <h2>Agentes</h2>
+      <div id="agentes" class="agentes"></div>
+    </section>
+  </div>
+  <script type="module" src="js/jarvis.js"></script>
+</body>
+</html>
