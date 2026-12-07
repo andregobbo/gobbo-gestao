@@ -7,6 +7,7 @@ import * as trava from "./jarvis-trava.js";
 import * as seg from "./jarvis-seguranca.js";
 import * as avisos from "./jarvis-avisos.js";
 import * as voz from "./jarvis-voz.js";
+import * as trilha from "./jarvis-trilha.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -456,15 +457,18 @@ function falaEmails(curto = false) {
 }
 
 const periodo = () => { const h = new Date().getHours(); return h < 12 ? "manha" : h < 18 ? "tarde" : "noite"; };
-const AJUDA = "Em que posso ser útil?";
+const AJUDA = "O que manda?";
 // Ciclo de conversa (como o JARVIS do filme): chamou → "Pois não, André. Em que posso ajudar?" → diálogo →
 // toda resposta termina perguntando se precisa de mais alguma coisa → "não, obrigado" → despedida e a caixa zera.
-// Tom do J.A.R.V.I.S. dos filmes: mordomo refinado, calmo e preciso, humor seco e discreto, frases curtas.
-const FECHOS = ["Mais alguma solicitação, André, ou posso encerrar a sessão?", "Deseja algo mais, André, ou concluo o atendimento?",
-  "Algo mais em que eu possa ser útil, André, ou encerramos por aqui?"];
-const DESPEDIDAS = ["Muito bem, André. Sessão encerrada e registrada no Claude. Permaneço em espera.",
-  "Entendido, André. Conversa arquivada no Claude. Estarei à disposição quando precisar.",
-  "Perfeitamente, André. Encerrando a sessão; tudo devidamente registrado. Às suas ordens."];
+// Tom (pedido do André, 07/12/2026, vídeo de referência): parceiro e amigo, descontraído e bem-humorado, rápido,
+// sempre servindo e organizando o dia dele. Trata por "André" (nunca "senhor").
+const FECHOS = ["Mais alguma coisa, André, ou posso voltar a me aperfeiçoar aqui?", "Quer que eu veja mais alguma coisa, André?",
+  "Algo mais, parceiro, ou fechamos por aqui?"];
+const DESPEDIDAS = ["Fechado, André. Tô por aqui, é só chamar.", "Beleza, André. Conversa salva no Claude. Qualquer coisa, me chama.",
+  "Tranquilo, André. Vou ficar aqui me aperfeiçoando enquanto isso."];
+// a piada do vídeo: se ele sai enquanto o JARVIS ainda falava
+const FALANDO_SOZINHO = ["Tudo bem, André… me deixou falando sozinho mais uma vez.", "Tá bom, André. Falando sozinho de novo… já tô acostumado."];
+let interrompidoEm = 0;
 let aguardandoMais = false, nFecho = 0;
 const umDe = l => l[Math.floor(Math.random() * l.length)];
 function fecho(r) {
@@ -524,12 +528,66 @@ async function climaDoDia() {
   briefing();
   return `${saudacao()}, André. ${falaClima(c)}\n\n${AJUDA}`;
 }
+// Bom dia de parceiro (pedido do André, 07/12/2026): a rotina da madrugada do Claude deixa pronto em notas_internas
+// "jarvis_briefing_dia" as notícias (até 3, a última leve), a agenda, os e-mails importantes e os lembretes; aqui só
+// juntamos com o clima ao vivo, então a resposta sai na hora. Sem o briefing do dia, fica o clima + agenda + e-mails.
+async function briefingDoDia() {
+  let txt = D().notas_internas?.find(x => x.chave === "jarvis_briefing_dia")?.texto || "";
+  if (db.getModo() === "supabase") try {
+    const cli = await db.supabase();
+    const { data } = await Promise.race([cli.from("notas_internas").select("texto").eq("chave", "jarvis_briefing_dia").maybeSingle(),
+      new Promise(r => setTimeout(() => r({}), 2000))]);
+    if (data?.texto) txt = data.texto;
+  } catch { /* fica o que já estava carregado */ }
+  try { const b = JSON.parse(txt || "null"); return b && b.data === hoje() ? b : null; } catch { return null; }
+}
+// cotação do dólar ao vivo (fonte pública gratuita, sem chave); sem rede, usa a do briefing da madrugada
+async function dolarAgora() {
+  try {
+    const r = await Promise.race([fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL"), new Promise((_, n) => setTimeout(() => n(new Error("lento")), 2500))]);
+    const d = (await r.json()).USDBRL, v = +d.bid, p = +d.pctChange;
+    if (!(v > 0)) return null;
+    const val = v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pct = Math.abs(p).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+    return `No câmbio, o dólar está em ${val} reais${Math.abs(p) < 0.05 ? ", praticamente estável" : `, ${p > 0 ? "em alta" : "em queda"} de ${pct}%`}.`;
+  } catch { return null; }
+}
+async function bomDiaParceiro() {
+  trilha.iniciar(); trilhaNaFala = true; // trilha de fundo do bom dia (some quando ele termina de falar)
+  const novo = carregarClima(true).catch(() => clima);
+  const [c, b, usd] = await Promise.all([clima ? Promise.resolve(clima) : Promise.race([novo, new Promise(r => setTimeout(() => r(clima), 2500))]), briefingDoDia(), dolarAgora()]);
+  briefing();
+  const abre = b?.abertura || (periodo() === "manha" ? "Tudo pronto por aqui pra começar o dia." : "Bom te ver por aqui.");
+  const fc = falaClima(c);
+  const partes = [`${saudacao()}, André! ${abre}`, "Vamos lá fora. " + fc];
+  const lista = (l, n) => (Array.isArray(l) ? l : []).slice(0, n);
+  const nots = lista(b?.noticias, 3);
+  const dolar = usd || b?.dolar || "";
+  if (nots.length) {
+    // o dólar entra antes da última notícia (que é a leve, para fechar)
+    const falas = nots.map(x => x.fala + (x.fonte ? ` (${x.fonte})` : ""));
+    if (dolar) falas.splice(Math.max(falas.length - 1, 1), 0, dolar);
+    partes.push("Agora as notícias. " + falas.map((f, i) => (i === falas.length - 1 && falas.length > 2 ? "E por último: " + f.replace(/^e\s+/i, "").replace(/^./, x => x.toLowerCase()) : f)).join(" "));
+  } else if (dolar) partes.push(dolar);
+  const ag = lista(b?.agenda_hoje, 5);
+  if (ag.length) partes.push("Na sua agenda de hoje: " + ag.map(e => (e.hora ? e.hora + ", " : "") + e.titulo).join("; ") + ".");
+  else if (b) partes.push("Sua agenda de hoje está livre.");
+  const em = lista(b?.emails, 3);
+  if (em.length) partes.push(`Nos e-mails, ${em.length === 1 ? "tem um que merece atenção" : `tem ${em.length} que merecem atenção`}: ` + em.map(e => `${e.assunto}, de ${e.de}${e.acao ? " (" + e.acao + ")" : ""}`).join("; ") + ".");
+  else if (!b) { const e2 = falaEmails(true); if (e2) partes.push(e2); }
+  const lb = lista(b?.lembretes, 3);
+  if (lb.length) partes.push("E já te lembrando: " + lb.map(l => `${l.quando}, ${l.titulo}`).join("; ") + ".");
+  const probl = agentes().filter(a => a.nivel !== "ok");
+  if (probl.length) partes.push(`Na Gobbo, ${probl.length === 1 ? "uma área pede" : probl.length + " áreas pedem"} atenção: ${probl.map(a => a.nome).join(", ")}.`);
+  partes.push(b?.fecho || "Bora organizar o dia? O que manda primeiro?");
+  return partes.join("\n\n");
+}
 async function saudar() {
-  // primeira saudação do dia (em qualquer aparelho): previsão do tempo; as seguintes são só cumprimento
-  if (await primeiraDoDia()) return climaDoDia();
+  // primeira saudação do dia (em qualquer aparelho): o bom dia completo de parceiro; as seguintes são só cumprimento
+  if (await primeiraDoDia()) return bomDiaParceiro();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
-const CHAMADOS = ["Pois não, André.", "À disposição, André.", "Estou aqui, André.", "Sistemas online, André."];
+const CHAMADOS = ["Fala, André!", "Opa, tô aqui, André.", "Pronto pra ação, André.", "Diz aí, André."];
 const chamado = () => conversaNova && trava.configurada() ? `${umDe(CHAMADOS)} Identidade confirmada. Está tudo bem? ${AJUDA}` : `${umDe(CHAMADOS)} ${AJUDA}`;
 
 // ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
@@ -669,10 +727,10 @@ async function configurarCerebro() {
   return "Chave gravada no cofre, André. " + teste;
 }
 let saudouAgora = false, ackFeito = false;
-// Frases no estilo do J.A.R.V.I.S.: curtas, formais, com tom de sistema (variam para não repetir)
-const ESPERAS = ["Processando, André.", "Certamente, André. Acessando os sistemas.", "Consultando agora, André.",
-  "Pois não, André. Iniciando a análise.", "Um momento, André. Cruzando as informações.", "Afirmativo, André. Buscando os dados."];
-const ESPERAS_SAUDACAO = ["Processando sua solicitação.", "Acessando os sistemas.", "Iniciando a consulta.", "Já estou nisso."];
+// Frases de espera no tom de parceiro: curtas e naturais (variam para não repetir)
+const ESPERAS = ["Deixa comigo, André.", "Já tô vendo isso pra você, André.", "Bora lá, André. Puxando os dados.",
+  "Um segundinho, André, já te falo.", "Opa, deixa eu checar aqui, André.", "Certo, André. Consultando agora."];
+const ESPERAS_SAUDACAO = ["Deixa comigo.", "Já tô vendo isso pra você.", "Bora lá, puxando os dados.", "Um segundinho, já te falo."];
 function avisoImediato() {
   const inicio = saudouAgora || conv.msgs.filter(m => m.quem === "u").length <= 1; // 1ª fala da conversa: cumprimenta
   const t = inicio ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
@@ -690,7 +748,7 @@ async function cerebro(txt) {
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
     // no iPhone assim que ele acordar (na tomada ele não dorme). 2º: cérebro da nuvem, só se um dia houver chave.
-    const DORMINDO = "André, o servidor principal, o seu Mac, está em modo de repouso. Sua solicitação foi registrada e será processada assim que ele voltar a operar; a resposta chegará por notificação. Se for urgente, posso encaminhá-la agora ao Claude do iPhone.";
+    const DORMINDO = "André, o Mac tá dormindo agora, poupando bateria. Já anotei seu pedido e te respondo por notificação assim que ele acordar. Se for urgente, posso mandar agora pro Claude do iPhone.";
     const viva = await verPonte();
     if (viva) {
       const r = await perguntarPonte(txt, corpo);
@@ -771,20 +829,21 @@ function interpretar(txt) {
   }
   if (esperava) { // resposta à pergunta "precisa de mais alguma coisa?"
     if (/^\s*(jarvis[\s,]*)?(nao|nada|negativo|so isso|era so isso|e so|por (enquanto|hoje|agora) e so|pode encerrar|encerra[r]?( a conversa)?|pode fechar|fechou|esta (otimo|bom|certo|perfeito)|tudo certo|perfeito|obrigad[oa]|valeu|muito obrigad[oa])([\s,.!]+(nao|obrigad[oa]|muito|jarvis|por (enquanto|hoje|agora)|e so|so isso|era so isso|valeu|pode encerrar|encerra[r]?|tudo certo|perfeito))*[\s.!]*$/.test(t)) {
-      encerrarDepois = true; return umDe(DESPEDIDAS);
+      encerrarDepois = true; return umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
     }
-    if (/^\s*(jarvis[\s,]*)?(sim|tenho|preciso|quero|claro|tem sim|mais uma coisa|uma coisa|na verdade sim)[\s.!,]*$/.test(t)) return "Pois não, André. O que mais posso fazer por você?";
+    if (/^\s*(jarvis[\s,]*)?(sim|tenho|preciso|quero|claro|tem sim|mais uma coisa|uma coisa|na verdade sim)[\s.!,]*$/.test(t)) return "Manda, André. O que mais?";
     const m = txt.match(/^\s*(?:sim|tenho|preciso(?: sim)?|quero|claro|na verdade)[,.!\s]+(.{4,})$/i);
     if (m) return interpretar(m[1]);
   }
   if (/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|(e )?so isso|nao,? obrigad[oa]|por enquanto e so|ate logo|ate mais|tchau|boa noite,? jarvis,? ate amanha)\b/.test(t)) {
     encerrarDepois = true;
-    return /nova conversa/.test(t) ? "Entendido, André. Sessão anterior arquivada no Claude; nova sessão iniciada. Em que posso ser útil?" : umDe(DESPEDIDAS);
+    return /nova conversa/.test(t) ? "Feito, André. A conversa anterior ficou salva no Claude e começamos uma nova. O que manda?"
+      : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
   }
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
   if (/(status|estado|como esta) (da|de) seguranca|minha seguranca/.test(t)) return seg.estadoSeguranca();
-  if (/^\s*(jarvis[\s,]*)?(sim[, ]*)?(esta )?(tudo (bem|certo|otimo|tranquilo|em ordem)|estou bem)/.test(t)) return `Ótimo, André. ${AJUDA}`;
+  if (/^\s*(jarvis[\s,]*)?(sim[, ]*)?(esta )?(tudo (bem|certo|otimo|tranquilo|em ordem)|estou bem)/.test(t)) return `Que bom, André. ${AJUDA}`;
   const cs = casa(t); if (cs) return cs;
   if (/(abrir|abre) .*(app|sistema|gestao)/.test(t)) { setTimeout(() => location.href = "index.html", 1200); return "Abrindo o Gobbo Gestão."; }
   const ap = txt.match(/^\s*(?:jarvis[\s,]*)?(?:aprenda|aprende|memorize|guarde|anote|lembre-se|lembre|grave)\s+(?:que\s+|isso:?\s*)?(.*)$/i);
@@ -799,6 +858,8 @@ function interpretar(txt) {
   if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
   if (/(tentativa|intrus|acesso indevido|quem tentou)/.test(t)) return tentativasAcesso();
   if (/(ativar|configurar|ligar|trocar|atualizar).{0,12}(cerebro|chave da anthropic|chave do claude)/.test(t)) return configurarCerebro();
+  if (/(sem|tirar|tira|desligar|desativar).{0,10}(musica|trilha)/.test(t)) { trilha.definir(false); return "Beleza, André. Bom dia sem música a partir de agora."; }
+  if (/(com|colocar|coloca|ligar|ativar|volta[r]?).{0,10}(musica|trilha)/.test(t)) { trilha.definir(true); return "Fechado, André. A trilha volta no próximo bom dia."; }
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   if (cerebroAtivo && t.split(/\s+/).filter(Boolean).length >= 5
@@ -912,8 +973,10 @@ function frases(t) {
   const out = []; for (const f of ps) { if (out.length && out[out.length - 1].length < 30) out[out.length - 1] += (/[.!?;:,]$/.test(out[out.length - 1]) ? " " : ". ") + f; else out.push(f); }
   return out.length ? out : [limparParaFala(t)];
 }
+let trilhaNaFala = false;
 function aoTerminarFala() {
   legenda(""); estado("pronto");
+  if (trilhaNaFala) { trilhaNaFala = false; trilha.parar(); }
   if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
 }
 // iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
@@ -928,7 +991,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j31";
+const VER_J = "j32";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
@@ -992,7 +1055,7 @@ function falarAckAparelho(t) {
 function calar() {
   const neural = voz.falando(), aparelho = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!neural && !aparelho) return false;
-  falaId++; ackAtivo = false; voz.parar(); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
+  falaId++; ackAtivo = false; interrompidoEm = Date.now(); voz.parar(); trilhaNaFala = false; trilha.parar(.6); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
   return true;
 }
 
@@ -1089,7 +1152,7 @@ function alternarSentinela(liga) {
 }
 
 let escutarDepois = false, conversaNova = false, ackEspecial = "";
-const ACKS = ["Processando, André.", "Um momento, André.", "Verificando, André.", "Certamente, André."];
+const ACKS = ["Deixa comigo, André.", "Um segundinho, André.", "Já vejo isso, André.", "Certo, André."];
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
@@ -1106,8 +1169,8 @@ async function enviar(txt, op = {}) {
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
   const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 900);
-  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Cruzando as fontes, André. Só mais um instante.", "Confirmando os dados em fontes independentes, André.", "Validando as informações, André."])); }, 9000);
-  const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Compilando a resposta, André.", "Quase pronto, André.", "Finalizando a análise, André."])); }, 24000);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Tô cruzando as fontes aqui, André, só mais um pouquinho.", "Conferindo em mais de uma fonte pra não te passar nada errado.", "Validando as informações, já já te falo."])); }, 9000);
+  const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Tô quase terminando, André.", "Finalizando aqui, só um instante.", "Já tô montando a resposta, André."])); }, 24000);
   Promise.resolve().then(() => interpretar(txt))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
@@ -1169,6 +1232,7 @@ async function iniciar() {
   mic.addEventListener("contextmenu", e => e.preventDefault());
   ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, liberarVoz, { passive: true }));
   ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, voz.desbloquear, { passive: true }));
+  ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, trilha.desbloquear, { passive: true }));
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
