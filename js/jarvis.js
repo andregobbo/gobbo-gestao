@@ -404,7 +404,7 @@ async function carregarClima(pedirPosicao = false) {
 }
 const fala1 = c => `${c.temp} graus agora, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva`;
 const falaClima = c => !c ? "Não consegui obter o clima agora, André."
-  : climaAqui ? `Em ${climaAqui.local}, onde você está: ${fala1(climaAqui)}. Em Americana: ${fala1(clima)}.`
+  : climaAqui ? `Em Americana: ${fala1(clima)}. E em ${climaAqui.local}, onde você está agora: ${fala1(climaAqui)}.`
   : `Em Americana: ${fala1(c)}.`;
 
 // ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
@@ -483,10 +483,29 @@ Dados do painel para usar:\n${basico}`;
   }
   return basico;
 }
+// Primeira saudação do dia vale para os dois aparelhos (iPhone e Mac): a data fica em notas_internas "jarvis_saudacao_dia".
+async function primeiraDoDia() {
+  const h = hoje();
+  if (localStorage.getItem("jarvis_saudacao_dia") === h) return false;
+  localStorage.setItem("jarvis_saudacao_dia", h);
+  if (db.getModo() !== "supabase") return true;
+  try {
+    const cli = await db.supabase();
+    const { data } = await cli.from("notas_internas").select("texto").eq("chave", "jarvis_saudacao_dia").maybeSingle();
+    if (data?.texto === h) return false; // já foi dada no outro aparelho
+    await db.salvarMuitos("notas_internas", [{ chave: "jarvis_saudacao_dia", texto: h, atualizado_em: new Date().toISOString() }], "chave");
+  } catch { /* sem rede: vale o controle do aparelho */ }
+  return true;
+}
+// Saudação do dia: só a previsão do tempo de Americana e, se ele estiver em outra cidade, também a de onde está.
+async function climaDoDia() {
+  const c = await carregarClima(true).catch(() => clima);
+  briefing();
+  return `${saudacao()}, André. ${falaClima(c)}\n\n${AJUDA}`;
+}
 async function saudar() {
-  // briefing completo só na primeira saudação do dia; as seguintes são só cumprimento
-  const k = `jarvis_saud_${hoje()}`;
-  if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); ackEspecial = `${saudacao()}, André. Estou preparando o seu briefing do dia.`; return bomDia(true); }
+  // primeira saudação do dia (em qualquer aparelho): previsão do tempo; as seguintes são só cumprimento
+  if (await primeiraDoDia()) return climaDoDia();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
 const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, André. ${AJUDA}`;
