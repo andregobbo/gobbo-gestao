@@ -273,15 +273,26 @@ async function salvarConversa(fim = false) {
       aparelho: trava.aparelho(), titulo, mensagens: conv.msgs });
   } catch { /* sem rede: salva na próxima mensagem */ }
 }
+// Conversando: no celular a caixa de conversa sobe para o topo (principal) e o planeta encolhe; ao encerrar, volta.
+function emConversa() {
+  const h = document.documentElement;
+  if (h.classList.contains("conversando")) return;
+  h.classList.add("conversando"); $("briefing").hidden = true;
+  if (matchMedia("(max-width: 1100px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
+}
 function encerrarConversa(aviso = true) {
   clearTimeout(timerSalvar);
+  document.documentElement.classList.remove("conversando");
   const tinha = temPergunta();
   if (tinha) salvarConversa(true);
   conv = novaConv(); hist.length = 0; escutarDepois = false; aguardandoMais = false;
   $("conversa").innerHTML = "";
   if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa anterior guardada no histórico. Nova conversa."; $("conversa").appendChild(el); }
 }
+const semMd = t => String(t || "").replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
 function msg(texto, quem, voz = false) {
+  texto = semMd(texto);
+  if (quem === "u") emConversa();
   if (!document.querySelector('.abas [data-aba="conversa"]').classList.contains("on")) abrirAba("conversa");
   $("conversa").querySelector(".msg.sis")?.remove();
   $("conversa").querySelector(".msg.ao-vivo")?.remove();
@@ -292,6 +303,7 @@ function msg(texto, quem, voz = false) {
 }
 /** Mostra a fala sendo transcrita ao vivo, antes de enviar. */
 function falaAoVivo(texto) {
+  emConversa();
   let el = $("conversa").querySelector(".msg.ao-vivo");
   if (!el) { el = document.createElement("div"); el.className = "msg u voz ao-vivo"; $("conversa").appendChild(el); }
   el.textContent = "🎙 " + texto + " …"; $("conversa").scrollTop = $("conversa").scrollHeight;
@@ -792,7 +804,7 @@ if ("speechSynthesis" in window) { escolherVoz(); speechSynthesis.onvoiceschange
 // a legenda mostra o que está sendo dito e o André pode interromper (Esc, tocar no planeta ou falar de novo).
 let falaId = 0, ackAtivo = false;
 function legenda(t) { const el = $("legenda"); if (el) { el.textContent = t || ""; el.classList.toggle("on", !!t); } }
-const limparParaFala = t => t.replace(/\n\nFontes:[\s\S]*$/, "").replace(/[•🎙🔔]/g, "").replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". ");
+const limparParaFala = t => semMd(t).replace(/\n\nFontes:[\s\S]*$/, "").replace(/[•🎙🔔]/g, "").replace(/R\$\s?/g, "").replace(/\s\|\s/g, ". ");
 function frases(t) {
   const ps = limparParaFala(t).split(/(?<=[.!?;])\s+|\n+/).map(x => x.trim()).filter(x => x.length > 1);
   const out = []; for (const f of ps) { if (out.length && out[out.length - 1].length < 30) out[out.length - 1] += (/[.!?;:,]$/.test(out[out.length - 1]) ? " " : ". ") + f; else out.push(f); }
@@ -807,9 +819,14 @@ function aoTerminarFala() {
 // (senão, logo depois do microfone, a voz sai baixa no fone de ouvido ou nem sai).
 let vozLiberada = false;
 function liberarVoz() {
-  if (vozLiberada || !("speechSynthesis" in window)) return;
-  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "pt-BR"; speechSynthesis.speak(u); vozLiberada = true; } catch { /* */ }
+  if (vozLiberada || ouvindo || !("speechSynthesis" in window) || speechSynthesis.speaking) return;
+  try {
+    const u = new SpeechSynthesisUtterance("."); u.volume = 0; u.lang = "pt-BR";
+    u.onstart = u.onend = () => { vozLiberada = true; };
+    speechSynthesis.resume(); speechSynthesis.speak(u);
+  } catch { /* */ }
 }
+const VER_J = "j29";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 function falar(texto) {
   if (!vozLigada || !("speechSynthesis" in window)) return false;
@@ -819,7 +836,13 @@ function falar(texto) {
   pausarSentinela(); sessaoAudio("playback");
   estado("falando"); // o globo já muda de cor ao começar a responder
   let comecou = false;
-  setTimeout(() => { if (id === falaId && !comecou && !speechSynthesis.speaking) aoTerminarFala(); }, 6000); // fala não saiu: não fica travado
+  setTimeout(() => { // fala não saiu: não fica travado e registra para diagnóstico
+    if (id === falaId && !comecou && !speechSynthesis.speaking) {
+      aoTerminarFala();
+      db.registrarErro("voz", `fala não saiu (vozes ${speechSynthesis.getVoices().length}, voz ${vozPt?.name || "-"}, liberada ${vozLiberada}, audioSession ${navigator.audioSession ? navigator.audioSession.type : "não"})`, VER_J);
+    }
+  }, 6000);
+  try { speechSynthesis.resume(); } catch { /* */ }
   // no iPhone, falar logo depois de cancelar perde a fala: espera um instante
   setTimeout(() => partes.forEach((p, i) => {
     const u = new SpeechSynthesisUtterance(p);
@@ -871,21 +894,44 @@ function desligarMedidor() {
   medidor = null; nivelOnda = 0; planeta.setMic(0);
 }
 
-function ouvir() {
+// Microfone como no WhatsApp: tocar e soltar → ouve e para sozinho quando você termina de falar (ou toque de novo);
+// segurar → ouve enquanto estiver segurando e, ao soltar, envia na hora.
+let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
+function armarSilencio() {
+  clearTimeout(recSilencio);
+  if (!recSegurando) recSilencio = setTimeout(pararOuvir, (recTxt || recInter) ? 1500 : 7000);
+}
+function pararOuvir() {
+  clearTimeout(recSilencio);
+  if (!rec || !ouvindo) return;
+  try { rec.stop(); } catch { /* */ }
+  setTimeout(() => { if (ouvindo && !recEnviado) fimOuvir(); }, 1500); // se o aparelho não avisar o fim, envia assim mesmo
+}
+function fimOuvir() {
+  ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
+  const tudo = (recTxt + " " + recInter).trim();
+  if (tudo && !recEnviado) { recEnviado = true; enviar(tudo, { voz: true }); }
+  else if (estadoAtual === "ouvindo") { $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); }
+}
+function ouvir(op = {}) {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
-  if (ouvindo) { rec.stop(); return; }
+  if (ouvindo) { pararOuvir(); return; }
   liberarVoz(); // o toque no microfone libera a voz no iPhone
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
-  rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); };
+  recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
+  rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+  rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); armarSilencio(); };
   rec.onresult = e => {
-    const r = e.results[e.results.length - 1]; $("texto").value = r[0].transcript; if (!r.isFinal) falaAoVivo(r[0].transcript);
-    planeta.pulso(.3);
-    if (r.isFinal) { desligarMedidor(); enviar(r[0].transcript, { voz: true }); }
+    let fin = "", inter = "";
+    for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + " "; else inter += r[0].transcript + " "; }
+    recTxt = fin.trim(); recInter = inter.trim();
+    const tudo = (recTxt + " " + recInter).trim();
+    $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
+    planeta.pulso(.3); armarSilencio();
   };
   rec.onerror = e => { if (e.error === "not-allowed") responder("Preciso de permissão do microfone para ouvir você."); };
-  rec.onend = () => { ouvindo = false; desligarMedidor(); if (estadoAtual === "ouvindo") { estado("pronto"); retomarSentinela(); } };
+  rec.onend = () => fimOuvir();
   rec.start();
 }
 
@@ -932,12 +978,13 @@ async function enviar(txt, op = {}) {
   perguntasHoje++;
   estado("pensando");
   ackEspecial = "";
-  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1300);
-  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 14000);
+  const ack = setTimeout(() => { $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 700);
+  const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck("Estou pesquisando e conferindo as fontes, André. Só mais um instante."); }, 9000);
+  const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck("Já estou finalizando, André."); }, 24000);
   Promise.resolve().then(() => interpretar(txt))
-    .then(r => { clearTimeout(ack); clearTimeout(ack2); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+    .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
-    .catch(e => { clearTimeout(ack); clearTimeout(ack2); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
+    .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
 // ---------------- início ----------------
@@ -975,8 +1022,23 @@ async function iniciar() {
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
     if (!vozLigada) calar(); estado(estadoAtual); };
-  $("bMic").onclick = ouvir;
-  ["pointerdown", "touchend", "keydown"].forEach(ev => document.addEventListener(ev, liberarVoz, { passive: true }));
+  let micT0 = 0, micNovo = false;
+  const mic = $("bMic");
+  mic.addEventListener("pointerdown", e => {
+    e.preventDefault(); micT0 = Date.now();
+    if (ouvindo) { micNovo = false; return; }
+    micNovo = true; mic.classList.add("segurando"); ouvir({ segurar: true });
+  });
+  const soltarMic = e => {
+    if (!micT0) return; e.preventDefault();
+    const segurou = Date.now() - micT0 > 450; micT0 = 0; mic.classList.remove("segurando");
+    if (!micNovo) return pararOuvir();          // tocou de novo enquanto ouvia: para e envia
+    if (segurou) { recSegurando = true; return pararOuvir(); } // segurou e soltou: envia na hora
+    recSegurando = false; armarSilencio();      // toque rápido: segue ouvindo e para quando você terminar
+  };
+  ["pointerup", "pointercancel"].forEach(ev => mic.addEventListener(ev, soltarMic));
+  mic.addEventListener("contextmenu", e => e.preventDefault());
+  ["touchend", "click", "keydown"].forEach(ev => document.addEventListener(ev, liberarVoz, { passive: true }));
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
@@ -1002,9 +1064,9 @@ async function iniciar() {
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && calar()) { e.preventDefault(); return; }
     if (e.code !== "Space" || e.repeat || digitando(document.activeElement) || trava.emIntruso()) return;
-    e.preventDefault(); espaco = true; calar(); if (!ouvindo) ouvir();
+    e.preventDefault(); espaco = true; calar(); if (!ouvindo) ouvir({ segurar: true });
   });
-  document.addEventListener("keyup", e => { if (e.code === "Space" && espaco) { espaco = false; if (ouvindo && rec) setTimeout(() => { try { rec.stop(); } catch { /* */ } }, 250); } });
+  document.addEventListener("keyup", e => { if (e.code === "Space" && espaco) { espaco = false; if (ouvindo && rec) setTimeout(pararOuvir, 250); } });
   $("legenda")?.addEventListener("click", () => calar());
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
