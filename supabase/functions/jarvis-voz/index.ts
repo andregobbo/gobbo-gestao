@@ -16,10 +16,11 @@ const json = (o: unknown, status = 200) =>
 const API = "https://api.elevenlabs.io/v1";
 
 // Voz original descrita por características (não imita nenhuma pessoa real).
-const DESCRICAO = "A natural, warm adult male voice, native Brazilian Portuguese speaker, for a personal AI assistant who is " +
-  "the user's close friend. Relaxed, charismatic and confident, conversational and upbeat with light playful humor, " +
-  "medium-low pitch, smooth and clear diction, natural pacing like a friend chatting, subtle polished digital sheen, " +
-  "studio quality, close microphone.";
+const DESCRICAO = "Voz masculina brasileira, nativa do Brasil, com sotaque paulista neutro e natural (português do Brasil, " +
+  "nada de sotaque de Portugal, espanhol ou estrangeiro). Homem de 30 a 40 anos, timbre médio-grave e encorpado, voz " +
+  "sorridente e carismática de quem conversa com um amigo próximo. Fala rápida, fluida e descontraída, com energia " +
+  "positiva e humor leve, como um apresentador de podcast brasileiro. Assistente de inteligência artificial pessoal, " +
+  "com um leve brilho digital limpo. Gravação de estúdio, microfone próximo.";
 const AMOSTRA = "Bom dia, André! O mundo não parou enquanto você dormia, mas relaxa que eu fiquei de olho em tudo. " +
   "Lá fora tá fazendo vinte e três graus, céu limpo. Bora organizar o dia? O que manda primeiro?";
 
@@ -45,7 +46,7 @@ Deno.serve(async (req) => {
   if (acao === "desenhar") {
     const r = await fetch(`${API}/text-to-voice/design?output_format=mp3_44100_128`, {
       method: "POST", headers: h,
-      body: JSON.stringify({ voice_description: DESCRICAO, text: AMOSTRA, model_id: "eleven_multilingual_ttv_v2", guidance_scale: 5 }),
+      body: JSON.stringify({ voice_description: DESCRICAO, text: AMOSTRA, model_id: "eleven_ttv_v3", guidance_scale: 5 }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return json({ erro: "ElevenLabs " + r.status + ": " + JSON.stringify(d).slice(0, 300) }, 502);
@@ -68,13 +69,20 @@ Deno.serve(async (req) => {
   if (!voz) return json({ semVoz: true }, 400);
   const texto = String(corpo.texto || "").slice(0, 1500).trim();
   if (!texto) return json({ erro: "sem texto" }, 400);
-  // frases curtas (avisos) no modelo rápido; respostas no modelo de mais qualidade
-  const modelo = corpo.rapido ? "eleven_flash_v2_5" : "eleven_multilingual_v2";
-  const r = await fetch(`${API}/text-to-speech/${voz}?output_format=mp3_44100_64`, {
-    method: "POST", headers: { ...h, Accept: "audio/mpeg" },
-    body: JSON.stringify({ text: texto, model_id: modelo,
-      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed: 1.0 } }),
-  });
-  if (!r.ok) return json({ erro: "ElevenLabs " + r.status + ": " + (await r.text()).slice(0, 300) }, 502);
+  // frases curtas (avisos) no modelo rápido; respostas no v3 (o mesmo da criação da voz, mais natural);
+  // sempre em português (language_code "pt"). Se o modelo recusar, tenta o seguinte da lista.
+  const modelos = corpo.rapido ? ["eleven_flash_v2_5", "eleven_multilingual_v2"] : ["eleven_v3", "eleven_flash_v2_5", "eleven_multilingual_v2"];
+  let r: Response | null = null, erro = "";
+  for (const modelo of modelos) {
+    const corpoTts: Record<string, unknown> = { text: texto, model_id: modelo,
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed: 1.05 } };
+    if (modelo !== "eleven_multilingual_v2") corpoTts.language_code = "pt";
+    r = await fetch(`${API}/text-to-speech/${voz}?output_format=mp3_44100_64`, {
+      method: "POST", headers: { ...h, Accept: "audio/mpeg" }, body: JSON.stringify(corpoTts) });
+    if (r.ok) break;
+    erro = "ElevenLabs " + r.status + " (" + modelo + "): " + (await r.text()).slice(0, 200);
+    if (r.status === 401 || r.status === 429) break; // chave/crédito: não adianta trocar de modelo
+  }
+  if (!r || !r.ok) return json({ erro }, 502);
   return new Response(r.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
 });

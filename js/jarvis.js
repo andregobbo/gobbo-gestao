@@ -991,11 +991,12 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j32";
+const VER_J = "j33";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
   if (!vozLigada) return false;
+  if (trilha.ligada()) { trilha.iniciar(); trilhaNaFala = true; } // música de fundo em toda fala, como no vídeo
   if (!voz.ligada()) return falarAparelho(texto);
   const id = ++falaId, partes = frases(texto);
   pausarSentinela(); sessaoAudio("playback"); estado("falando");
