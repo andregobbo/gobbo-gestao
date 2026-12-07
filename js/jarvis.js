@@ -259,6 +259,7 @@ function checkup() {
 function abrirAba(nome) {
   document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === nome));
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.dataset.aba === nome));
+  document.body.dataset.aba = nome; // no iPhone a aba "Painel" mostra clima, calendário, objetivos, alertas e notícias
 }
 // ---- cada conversa é separada: a tela zera quando ela termina, e o registro fica no Claude do Mac ----
 const CONVERSA_PARADA_MS = 3 * 60 * 1000; // 3 min sem falar nada = a conversa terminou

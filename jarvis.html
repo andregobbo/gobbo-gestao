@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/jarvis-180.png">
   <link rel="stylesheet" href="css/jarvis.css">
 </head>
-<body>
+<body data-aba="conversa">
   <!-- Prévia (teste). Nenhum dado da empresa fica neste arquivo: tudo vem do Supabase depois do login. -->
   <div id="hud" class="hud carregando">
     <header class="topo">
@@ -67,6 +67,7 @@
       <nav class="abas" role="tablist">
         <button type="button" data-aba="conversa" class="on">Conversa</button>
         <button type="button" data-aba="gestao">Gestão</button>
+        <button type="button" data-aba="painel" class="so-cel">Painel</button>
         <button type="button" data-aba="memoria">Fila & memória <small id="abaFila"></small></button>
       </nav>
       <div class="aba on" data-aba="conversa">

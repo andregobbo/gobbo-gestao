@@ -329,3 +329,37 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
   .topo .busca, #pillEstado { display: none; }   /* a caixa de mensagem embaixo já pesquisa; o globo mostra o estado */
   .acoes { gap: 6px; }
 }
+
+/* iPhone: o JARVIS cabe inteiro numa tela só, sem rolar a página (cabeçalho sempre visível).
+   Ordem: cabeçalho, globo (ocupa o espaço que sobra), atalhos numa linha, abas + conteúdo (rola por dentro).
+   A aba "Painel" (só no celular) mostra clima, calendário, objetivos, alertas e notícias. */
+.abas .so-cel { display: none; }
+@media (max-width: 600px) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  .hud { display: flex; flex-direction: column; gap: 8px; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden;
+    padding: calc(env(safe-area-inset-top) + 4px) 10px calc(max(14px, env(safe-area-inset-bottom)) + 62px); }
+  .topo { position: static; margin: 0; padding: 0 0 6px; flex: none; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .centro { order: 1; flex: 1 1 0; min-height: 0; width: 100%; }
+  .planeta-box { flex: 1 1 0; height: auto; min-height: 0; }
+  .atalhos { flex: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; width: 100%; padding-bottom: 2px; scrollbar-width: none; }
+  .atalhos::-webkit-scrollbar { display: none; }
+  .atalhos button { flex: none; }
+  .dir { order: 2; flex: 0 0 36dvh; min-height: 0; overflow: hidden; }
+  .dir .aba.on { overflow: auto; }
+  .conversa-card { max-height: none; flex: 1; min-height: 0; display: flex; }
+  .conversa { max-height: none; }
+  .abas .so-cel { display: block; }
+  .esq { display: none; }
+  body[data-aba="painel"] .dir { flex: none; }
+  body[data-aba="painel"] .esq { display: flex; order: 3; flex: 0 0 calc(36dvh - 40px); min-height: 0; overflow: auto; }
+  .briefing { max-height: 92%; overflow: auto; }
+  /* conversando: a conversa sobe e vira o principal; o globo fica pequeno em cima reagindo */
+  .conversando .dir { order: 0; flex: 1 1 0; }
+  .conversando .centro { flex: 0 0 24dvh; }
+  .conversando .planeta-box { height: auto; min-height: 0; }
+  .conversando .esq { display: none; }
+}
+@media (max-width: 600px) {
+  .abas button { letter-spacing: .04em; white-space: nowrap; padding: 6px 2px; }
+  .abas button small { display: none; }
+}
