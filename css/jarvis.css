@@ -277,3 +277,8 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
 .sino { position: relative; }
 .sino.tem::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: 8px; background: #e5484d; color: #fff; font: 700 10px/16px system-ui; text-align: center; }
+
+/* conversa: fala transcrita, aviso de nova conversa */
+.msg.voz { border-style: dashed; }
+.msg.ao-vivo { opacity: .65; font-style: italic; }
+.msg.sis { align-self: center; background: none; border: 0; font-size: 11px; opacity: .6; text-align: center; }

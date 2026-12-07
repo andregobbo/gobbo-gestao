@@ -224,7 +224,7 @@ function desenharObjetivos() {
 }
 
 // habilidades no arco do modo disco: agentes + comandos
-const COMANDOS = ["Bom dia", "Checkup", "Notícias", "Clima", "Alertas", "Fila", "O que você aprendeu?", "Motoristas"];
+const COMANDOS = ["Nova conversa", "Histórico de conversas", "Bom dia", "Checkup", "Notícias", "Clima", "Alertas", "Fila", "O que você aprendeu?", "Motoristas"];
 function habilidades() {
   return [...agentes().map(a => ({ id: a.id, nome: a.nome, nivel: a.nivel })), ...COMANDOS.map(c => ({ id: "cmd:" + c, nome: c.replace("?", "") }))];
 }
@@ -259,15 +259,59 @@ function abrirAba(nome) {
   document.querySelectorAll(".abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === nome));
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.dataset.aba === nome));
 }
-function msg(texto, quem) {
+// ---- cada conversa é separada: a tela zera quando ela termina, e o registro fica em public.jarvis_conversas ----
+const CONVERSA_PARADA_MS = 3 * 60 * 1000; // 3 min sem falar nada = a conversa terminou
+const novaConv = () => ({ id: crypto.randomUUID(), inicio: new Date().toISOString(), ultima: Date.now(), msgs: [] });
+let conv = novaConv(), timerSalvar = null;
+const temPergunta = () => conv.msgs.some(m => m.quem === "u");
+async function salvarConversa(fim = false) {
+  if (!temPergunta() || db.getModo() !== "supabase" || seg.emCoacao()) return;
+  const titulo = conv.msgs.find(m => m.quem === "u").texto.slice(0, 80);
+  try {
+    const cli = await db.supabase();
+    await cli.from("jarvis_conversas").upsert({ id: conv.id, inicio: conv.inicio, fim: fim ? new Date().toISOString() : null,
+      aparelho: trava.aparelho(), titulo, mensagens: conv.msgs });
+  } catch { /* sem rede: salva na próxima mensagem */ }
+}
+function encerrarConversa(aviso = true) {
+  clearTimeout(timerSalvar);
+  const tinha = temPergunta();
+  if (tinha) salvarConversa(true);
+  conv = novaConv(); hist.length = 0; escutarDepois = false;
+  $("conversa").innerHTML = "";
+  if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa anterior guardada no histórico. Nova conversa."; $("conversa").appendChild(el); }
+}
+function msg(texto, quem, voz = false) {
   if (!document.querySelector('.abas [data-aba="conversa"]').classList.contains("on")) abrirAba("conversa");
-  const el = document.createElement("div"); el.className = "msg " + quem; el.textContent = texto;
+  $("conversa").querySelector(".msg.sis")?.remove();
+  $("conversa").querySelector(".msg.ao-vivo")?.remove();
+  const el = document.createElement("div"); el.className = "msg " + quem + (voz ? " voz" : ""); el.textContent = (voz && quem === "u" ? "🎙 " : "") + texto;
   $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
+  conv.msgs.push({ quem, texto, voz: !!voz, em: new Date().toISOString() }); conv.ultima = Date.now();
+  clearTimeout(timerSalvar); timerSalvar = setTimeout(() => salvarConversa(), 1500);
+}
+/** Mostra a fala sendo transcrita ao vivo, antes de enviar. */
+function falaAoVivo(texto) {
+  let el = $("conversa").querySelector(".msg.ao-vivo");
+  if (!el) { el = document.createElement("div"); el.className = "msg u voz ao-vivo"; $("conversa").appendChild(el); }
+  el.textContent = "🎙 " + texto + " …"; $("conversa").scrollTop = $("conversa").scrollHeight;
+}
+async function historicoConversas(abrirUltima = false) {
+  if (db.getModo() !== "supabase") return "Na demonstração não há histórico de conversas.";
+  const cli = await db.supabase();
+  const { data } = await cli.from("jarvis_conversas").select("id, inicio, titulo, mensagens").neq("id", conv.id).order("inicio", { ascending: false }).limit(abrirUltima ? 1 : 8);
+  if (!data?.length) return "Ainda não há conversas guardadas, André.";
+  const quando = d => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  if (abrirUltima) {
+    const c = data[0];
+    return `Última conversa (${quando(c.inicio)}):\n` + c.mensagens.map(m => (m.quem === "u" ? (m.voz ? "🎙 Você: " : "Você: ") : "JARVIS: ") + m.texto).join("\n");
+  }
+  return "Conversas anteriores:\n" + data.map(c => `• ${quando(c.inicio)} · ${c.titulo} (${c.mensagens.length} mensagens)`).join("\n") + "\nDiga “Jarvis, abrir a última conversa” para ver a mais recente inteira.";
 }
 function responder(texto, pergunta) {
-  if (pergunta) msg(pergunta, "u");
+  if (pergunta) msg(pergunta, "u", porVoz);
   estado("pensando");
-  setTimeout(() => { msg(texto, "j"); if (!porVoz || !falar(texto)) estado("pronto"); }, pergunta ? 650 : 250);
+  setTimeout(() => { msg(texto, "j", porVoz); if (!porVoz || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -423,6 +467,11 @@ const chamado = () => conversaNova && trava.configurada() ? `Pois não, André. 
 
 // ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
 const hist = [];
+let encerrarDepois = false;
+function fecharAoTerminar() {
+  const esperar = () => (("speechSynthesis" in window) && speechSynthesis.speaking) ? setTimeout(esperar, 400) : setTimeout(() => encerrarConversa(), 2500);
+  esperar();
+}
 function contextoGestao() {
   const ym = mesRef(), r = C.resumoMes(D(), ym), h = hoje();
   const linhas = [
@@ -501,6 +550,12 @@ function casa(t) {
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (seg.emCoacao()) return fachada(t);
+  if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
+  if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
+  if (/^\s*(jarvis[\s,]*)?(nova conversa|encerrar( a)? conversa|pode encerrar|(e )?so isso|nao,? obrigad[oa]|por enquanto e so|ate logo|ate mais|tchau|boa noite,? jarvis,? ate amanha)\b/.test(t)) {
+    encerrarDepois = true;
+    return /nova conversa/.test(t) ? "Certo, André. Vou guardar esta e abrir uma conversa nova." : "Às ordens, André. Conversa guardada no histórico.";
+  }
   if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
   if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
   if (/(status|estado|como esta) (da|de) seguranca|minha seguranca/.test(t)) return seg.estadoSeguranca();
@@ -644,7 +699,7 @@ function ouvir() {
   rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); };
   rec.onresult = e => {
-    const r = e.results[e.results.length - 1]; $("texto").value = r[0].transcript;
+    const r = e.results[e.results.length - 1]; $("texto").value = r[0].transcript; if (!r.isFinal) falaAoVivo(r[0].transcript);
     planeta.pulso(.3);
     if (r.isFinal) { desligarMedidor(); enviar(r[0].transcript, { voz: true }); }
   };
@@ -683,6 +738,7 @@ let escutarDepois = false, conversaNova = false;
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   porVoz = !!op.voz; if ("speechSynthesis" in window) speechSynthesis.cancel(); // nova pergunta interrompe a fala anterior
+  if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
   $("texto").value = "";
   if (trava.emIntruso()) return;
   // 1º: código de coação / liberação / emergência (funciona mesmo sem biometria; a resposta não denuncia nada)
@@ -756,7 +812,7 @@ async function iniciar() {
   document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("texto").focus(); } });
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
-  $("atalhos").innerHTML = ["Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
+  $("atalhos").innerHTML = ["Nova conversa", "Meus avisos", "Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
 
