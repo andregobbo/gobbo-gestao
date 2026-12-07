@@ -8,7 +8,7 @@ const K_ID = "jarvis_trava_id";
 const K_INTRUSO = "jarvis_intruso";
 const VOLTA_MS = 2 * 60 * 1000;   // trava de novo depois de 2 min fora do app
 const PARADO_MS = 10 * 60 * 1000; // ou 10 min sem mexer
-export const GRACA_MS = 30 * 1000; // conversa seguida (resposta e nova pergunta logo em seguida)
+export const GRACA_MS = 3 * 60 * 1000; // conversa em andamento: cada pedido renova; parado 3 min = confere de novo
 const MAX_FALHAS = 2;
 
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -67,7 +67,7 @@ function tela() {
 
 let cfg = {};            // { usuario, sair, registrar(evento, detalhe), aoTravar, aoDestravar, aoIntruso, aoSairIntruso }
 let ultimaVerif = 0, falhas = 0, aberto = false;
-export const verificadoAgora = () => Date.now() - ultimaVerif < GRACA_MS;
+export const verificadoAgora = () => dispensada || Date.now() - ultimaVerif < GRACA_MS;
 export const emIntruso = () => document.documentElement.classList.contains("intruso");
 
 /** Mostra a tela e espera a biometria. Resolve true (é o André) ou false (cancelou / falhou). */
@@ -139,8 +139,11 @@ export async function exigir(opts = {}) {
 }
 
 /** Antes de cada pedido. true = é o André, pode executar. false = não executa (cancelou ou virou intruso). */
+let dispensada = false;
+/** Só para a demonstração local sem ?trava: não pede biometria. */
+export function dispensar() { dispensada = true; }
 export async function confirmarPedido(resumo = "") {
-  if (!configurada()) return true;               // aparelho sem biometria: vale só o login
+  if (dispensada || !configurada()) return true;               // aparelho sem biometria: vale só o login
   if (emIntruso() || aberto) return false;   // tela de trava já aberta: nada passa por trás dela
   if (verificadoAgora()) { ultimaVerif = Date.now(); return true; }
   falhas = 0;

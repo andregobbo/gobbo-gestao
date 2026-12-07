@@ -4,6 +4,7 @@ import * as db from "./db.js";
 import * as C from "./calc.js";
 import { criarPlaneta } from "./jarvis-planeta.js";
 import * as trava from "./jarvis-trava.js";
+import * as seg from "./jarvis-seguranca.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -382,9 +383,9 @@ async function bomDia(completo = true) {
 async function saudar() {
   const k = `jarvis_saud_${hoje()}_${periodo()}`;
   if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); return bomDia(periodo() === "manha"); }
-  return `${saudacao()}, senhor. ${AJUDA}`;
+  return `${saudacao()}, senhor. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
-const chamado = () => `Pois não, senhor. ${AJUDA}`;
+const chamado = () => conversaNova && trava.configurada() ? `Pois não, senhor. Identidade confirmada. Está tudo bem? ${AJUDA}` : `Pois não, senhor. ${AJUDA}`;
 
 // ---------------- cérebro: pedidos livres vão ao Claude (função jarvis-cerebro, só sócio) ----------------
 const hist = [];
@@ -439,8 +440,38 @@ function desenharFila() {
 }
 
 // Entende várias perguntas na mesma frase ("faturamento e bônus") e responde cada uma.
+function fachada(t) {
+  // modo coação: parece normal, mas não mostra dado real e não executa nada
+  if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return `${saudacao()}, senhor. ${AJUDA}`;
+  if (/^\s*(jarvis)[\s!.?,]*$/.test(t)) return `Pois não, senhor. ${AJUDA}`;
+  if (/(ligar|liga|desligar|desliga|tarefa|melhoria|envi|mand|pag|transf|lanc|apag|exclu)/.test(t)) return "Anotado, senhor. Vou providenciar.";
+  if (/(clima|tempo|previsao|chover)/.test(t)) return falaClima(clima);
+  return "Senhor, não há movimentação registrada no painel no momento.";
+}
+const CASA_APAR = [[/(tv|televisao|televisor)/, "TV"], [/(ar condicionado|ar-condicionado|\bar\b)/, "Ar"], [/(luzes|luz|iluminacao)/, "Luz"],
+  [/(som|caixa de som|musica)/, "Som"], [/(cortina|persiana)/, "Cortina"], [/(portao)/, "Portão"], [/(ventilador)/, "Ventilador"], [/(cafeteira)/, "Cafeteira"]];
+const CASA_ACAO = [[/^(liga|ligar|acende|acender|abre|abrir)/, a => /abr/.test(a) ? "Abrir" : "Ligar"], [/^(desliga|desligar|apaga|apagar|fecha|fechar)/, a => /fech/.test(a) ? "Fechar" : "Desligar"],
+  [/^(aumenta|aumentar|sobe|subir)/, () => "Aumentar"], [/^(abaixa|abaixar|diminui|diminuir|baixa|baixar)/, () => "Abaixar"]];
+function casa(t) {
+  const m = t.replace(/^\s*jarvis[\s,]*/, "").match(/^(\w+)\s+(?:(?:a|o|as|os)\s+)?(.+)$/);
+  if (!m) return null;
+  const ac = CASA_ACAO.find(([re]) => re.test(m[1])); const ap = CASA_APAR.find(([re]) => re.test(m[2]));
+  if (!ac || !ap) return null;
+  const loc = (m[2].match(/\b(escritorio|casa|sala|quarto|cozinha)\b/) || [])[1];
+  const nome = `${ac[1](m[1])} ${ap[1]}${loc ? " " + ({ escritorio: "Escritório", casa: "Casa", sala: "Sala", quarto: "Quarto", cozinha: "Cozinha" })[loc] : ""}`;
+  if (db.getModo() === "demo") return `Na demonstração eu não aciono aparelhos, senhor. No real eu rodaria o atalho “${nome}”.`;
+  setTimeout(() => { location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(nome)}`; }, 900);
+  return `Executando “${nome}”, senhor.`;
+}
+
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
+  if (seg.emCoacao()) return fachada(t);
+  if (/(configurar|cadastrar|trocar|mudar).*(codigo|senha) de (alerta|coacao|emergencia|seguranca)/.test(t)) return seg.configurarCodigos();
+  if (/(contato|contatos) de (emergencia|seguranca|confianca)/.test(t) && !/(quais|quem sao|liste|listar)/.test(t)) return seg.adicionarContato();
+  if (/(status|estado|como esta) (da|de) seguranca|minha seguranca/.test(t)) return seg.estadoSeguranca();
+  if (/^\s*(jarvis[\s,]*)?(sim[, ]*)?(esta )?(tudo (bem|certo|otimo|tranquilo|em ordem)|estou bem)/.test(t)) return `Ótimo, senhor. ${AJUDA}`;
+  const cs = casa(t); if (cs) return cs;
   if (/(abrir|abre) .*(app|sistema|gestao)/.test(t)) { setTimeout(() => location.href = "index.html", 1200); return "Abrindo o Gobbo Gestão."; }
   const ap = txt.match(/^\s*(?:jarvis[\s,]*)?(?:aprenda|aprende|memorize|guarde|anote|lembre-se|lembre|grave)\s+(?:que\s+|isso:?\s*)?(.*)$/i);
   if (ap) return aprender(ap[1]);
@@ -613,11 +644,16 @@ function alternarSentinela(liga) {
   else { pausarSentinela(); estado("pronto"); }
 }
 
-let escutarDepois = false;
+let escutarDepois = false, conversaNova = false;
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   $("texto").value = "";
-  // cada pedido: confirma com Face ID/Touch ID que é o André (senão não executa nada)
+  if (trava.emIntruso()) return;
+  // 1º: código de coação / liberação / emergência (funciona mesmo sem biometria; a resposta não denuncia nada)
+  const sg = await seg.verificarFala(txt);
+  if (sg.tratado) { responder(sg.resposta, txt); return; }
+  // 2º: Face ID/Touch ID — dentro de uma conversa em andamento não pede de novo; parado 3 min, confere
+  conversaNova = !trava.verificadoAgora();
   if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
   perguntasHoje++;
   estado("pensando");
@@ -668,7 +704,7 @@ async function iniciar() {
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
     if (id && id.startsWith("cmd:")) return enviar(id.slice(4));
     const a = id && agentes().find(x => x.id === id);
-    if (a) { if (trava.emIntruso()) return; trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); }
+    if (a) { if (trava.emIntruso()) return; if (seg.emCoacao()) return responder(fachada("status")); trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); }
     else ouvir();
   };
   $("bSent").onclick = () => alternarSentinela(!sentinela);
@@ -691,7 +727,7 @@ async function iniciar() {
   let demo = false;
   try { demo = new URLSearchParams(location.search).has("demo") || localStorage.getItem("gobbo_modo") === "demo"; } catch { /* */ }
   try {
-    if (demo) { if (new URLSearchParams(location.search).has("trava")) { await trava.exigir(opcoesTrava("demo")); trava.vigiar(opcoesTrava("demo")); }
+    if (demo) { if (new URLSearchParams(location.search).has("trava")) { await trava.exigir(opcoesTrava("demo")); trava.vigiar(opcoesTrava("demo")); } else trava.dispensar();
       await db.iniciarDemo(); conexao("demonstração", "aviso"); }
     else {
       if (!(await db.bancoPronto())) {
@@ -712,6 +748,11 @@ async function iniciar() {
     if (db.abrirCopia()) conexao("servidor falhou · última cópia", "aviso");
     else return telaAviso("Não consegui carregar os dados (" + esc(e.message) + "). <a href=''>Tentar de novo</a>");
   }
+  seg.iniciar({ db, D, aparelho: trava.aparelho,
+    aoCoacao: () => { document.documentElement.classList.add("coacao"); $("briefing").hidden = true; },
+    aoLiberar: () => { document.documentElement.classList.remove("coacao"); desenhar(); },
+    aoEmergencia: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); } });
+  if (seg.emCoacao()) document.documentElement.classList.add("coacao");
   $("hud").classList.remove("carregando");
   desenhar();
   db.aoMudar(() => desenhar());

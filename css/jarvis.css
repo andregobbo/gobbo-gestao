@@ -229,6 +229,20 @@ html.intruso .modo-vis, html.intruso .busca, html.intruso .acoes .btn, html.intr
 .trava.vermelha .trava-sub { color: #ffb3bd; font-weight: 600; }
 .trava.vermelha .trava-btn { background: #ff5468; color: #1a0207; }
 
+/* modo coação (fachada): parece normal, mas nenhum dado real aparece */
+html.coacao #wCaixa, html.coacao #kpis, html.coacao #wContas, html.coacao #gauges, html.coacao #agentes, html.coacao #alertas,
+html.coacao #calEventos, html.coacao #wObj, html.coacao #fila, html.coacao #memoria, html.coacao #briefing,
+html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #calResumo, html.coacao #abaFila { visibility: hidden !important; }
+/* emergência */
+.emergencia { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; background: rgba(40, 0, 6, .96); }
+.emergencia[hidden] { display: none; }
+.em-box { width: min(420px, 92vw); text-align: center; }
+.em-tit { font: 700 28px var(--mono); color: #ff5468; letter-spacing: .12em; animation: travaPulso 1s ease-in-out infinite; }
+.em-sub { color: #ffc4cc; font-size: 13px; margin: 10px 0 18px; }
+.em-acoes { display: flex; flex-direction: column; gap: 10px; }
+.em-btn { display: block; padding: 14px; border-radius: 12px; border: 1px solid #ff5468; color: #ffd9de; text-decoration: none; font-weight: 600; }
+.em-btn.forte { background: #ff5468; color: #1a0207; font-size: 17px; }
+
 /* ---------- tablet / celular ---------- */
 @media (max-width: 1100px) {
   .hud { grid-template-columns: 1fr; height: auto; min-height: 100dvh; padding: 10px 12px 96px; }
