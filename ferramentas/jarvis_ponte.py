@@ -75,7 +75,7 @@ def perguntar(p):
              + (f"Conversa até aqui:\n{hist}\n\n" if hist else "")
              + f"Pedido do André: {p['pergunta']}")
     cmd = [claude_bin(), "-p", texto, "--output-format", "json", "--no-session-persistence",
-           "--model", "claude-opus-5-5", "--effort", "high" if p.get("profundo") else "medium",
+           "--model", "claude-opus-5-5", "--effort", "high" if p.get("profundo") else "low",  # rápido no dia a dia; "pense bem" usa raciocínio alto
            "--system-prompt", SISTEMA, "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch",
            "--strict-mcp-config", "--setting-sources", "user"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=LIMITE_S, cwd=PASTA)
