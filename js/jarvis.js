@@ -375,6 +375,8 @@ async function bomDia(completo = true) {
   const partes = [`${saudacao()}, senhor.`, falaClima(c)];
   if (manchetes.length) partes.push((completo ? "Principais notícias para o seu negócio:\n" : "Atualização das notícias:\n") + manchetes.map(t => "• " + t + ".").join("\n"));
   if (prox.length) partes.push(`Para hoje e amanhã: ` + prox.slice(0, 4).map(e => e.texto + (e.valor ? " – " + C.brl(e.valor) : "")).join("; ") + ".");
+  const mf = metaFaturamento(), fatMes = C.resumoMes(D(), mesRef()).fat;
+  if (mf.valor > 0) partes.push(fatMes >= mf.valor ? `Meta de faturamento do mês batida: ${C.brl(fatMes)}.` : `Faturamento do mês: ${C.brl(fatMes)}, ${Math.round(fatMes / mf.valor * 100)}% da meta; faltam ${C.brl(mf.valor - fatMes)}.`);
   partes.push(probl.length ? `Na gestão, ${probl.length} área(s) pedem atenção: ${probl.map(a => a.nome).join(", ")}.` : "Na gestão, todas as áreas estão em ordem.");
   if (pendentesFila().length) partes.push(`Há ${pendentesFila().length} tarefa(s) na fila do Claude.`);
   partes.push(AJUDA);
