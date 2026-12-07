@@ -3,6 +3,7 @@
 import * as db from "./db.js";
 import * as C from "./calc.js";
 import { criarPlaneta } from "./jarvis-planeta.js";
+import * as trava from "./jarvis-trava.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -607,7 +608,8 @@ async function iniciar() {
   let demo = false;
   try { demo = new URLSearchParams(location.search).has("demo") || localStorage.getItem("gobbo_modo") === "demo"; } catch { /* */ }
   try {
-    if (demo) { await db.iniciarDemo(); conexao("demonstração", "aviso"); }
+    if (demo) { if (new URLSearchParams(location.search).has("trava")) await trava.exigir({ usuario: "demo" });
+      await db.iniciarDemo(); conexao("demonstração", "aviso"); }
     else {
       if (!(await db.bancoPronto())) {
         if (db.abrirCopia()) conexao("sem rede · última cópia", "aviso");
@@ -617,6 +619,11 @@ async function iniciar() {
         if (!s) return telaAviso("Entre no Gobbo Gestão primeiro e depois volte aqui.<br><br><a href='index.html'>Entrar</a>");
         const p = await db.meuPerfil();
         if (p?.papel !== "socio") return telaAviso("Acesso restrito aos sócios.");
+        // Face ID / Touch ID antes de abrir qualquer dado
+        await trava.exigir({ usuario: p?.nome, sair: db.sair });
+        trava.vigiar({ usuario: p?.nome, sair: db.sair,
+          aoTravar: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); pausarSentinela(); },
+          aoDestravar: () => retomarSentinela() });
         await db.iniciarSupabase(); conexao("online · tempo real", "ok");
       }
     }
