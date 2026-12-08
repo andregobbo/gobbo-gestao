@@ -83,10 +83,13 @@ Deno.serve(async (req) => {
   if (acao === "falar" && az.chave && az.voz) {
     const texto = String(corpo.texto || "").slice(0, 1500).trim();
     if (!texto) return json({ erro: "sem texto" }, 400);
-    const r = await falarAzure(az.voz, texto);
+    let r = await falarAzure(az.voz, texto);
+    for (let t = 1; t <= 2 && !r.ok && (r.status === 429 || r.status >= 500); t++) { // oscilação da Azure: mesma voz, nova tentativa
+      await new Promise((ok) => setTimeout(ok, 400 * t)); r = await falarAzure(az.voz, texto);
+    }
     if (r.ok) return new Response(r.body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
-    if (!chave || !voz) return json({ erro: "Azure " + r.status + ": " + (await r.text()).slice(0, 200) }, 502);
-    // Azure falhou e há ElevenLabs configurada: segue para ela abaixo
+    // identidade (08/12): nunca troca para outra voz (ElevenLabs); o app mostra a resposta por escrito
+    return json({ erro: "Azure " + r.status + ": " + (await r.text()).slice(0, 200) }, 502);
   }
   if (!chave) return json({ semChave: true }, 400);
   const h = { "xi-api-key": chave, "Content-Type": "application/json" };

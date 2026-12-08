@@ -1286,7 +1286,7 @@ function interpretar(txt) {
   if (RE_CORPO.test(t)) return falaCorpo(true);
   if (/(sem|tirar|tira|desligar|desativar).{0,10}(musica|trilha)/.test(t)) { trilha.definir(false); return "Beleza, André. Bom dia sem música a partir de agora."; }
   if (/(com|colocar|coloca|ligar|ativar|volta[r]?).{0,10}(musica|trilha)/.test(t)) { trilha.definir(true); return "Fechado, André. A trilha volta no próximo bom dia."; }
-  if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
+  if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) return "A minha voz é a que definimos, André, é a identidade do JARVIS. Se ela um dia falhar, eu respondo por escrito em vez de falar com outra voz.";
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
   if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
@@ -1396,7 +1396,7 @@ function escolherVoz() {
   let achou = null;
   for (const m of VOZES_MASC) { achou = base.find(v => nome(v).includes(m) && /premium|aprimorad|enhanced/i.test(v.name)) || base.find(v => nome(v).includes(m)); if (achou) break; }
   vozMasc = !!achou;
-  vozPt = achou || base.find(v => /luciana|google/i.test(v.name)) || base[0] || null;
+  vozPt = achou || null; // nunca voz feminina: sem voz masculina no aparelho, o JARVIS só escreve
   const hojeVL = new Date().toISOString().slice(0, 10);
   if (!vozListada && localStorage.getItem("jarvis_voz_lista") !== hojeVL) { vozListada = true; localStorage.setItem("jarvis_voz_lista", hojeVL); // diagnóstico 1x por dia: vozes do aparelho
     const txt = `escolhida: ${vozPt?.name || "-"} | pt: ${vs.map(v => v.name + " (" + v.lang + ")").join(", ")}`;
@@ -1434,7 +1434,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j57";
+const VER_J = "j58";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1467,11 +1467,11 @@ function falar(texto) {
     aoComecar: p => { if (id === falaId) { estado("falando"); legenda(p); } },
     aoTerminar: () => { clearInterval(pulso); ackAtivo = false; if (id === falaId) aoTerminarFala(); },
     aoFalhar: (resto, e) => { clearInterval(pulso); ackAtivo = false; db.registrarErro("voz-neural", String(e?.message || e), VER_J);
-      if (id === falaId) { falaId--; falarAparelho(resto.join(" ")); } } });
+      if (id === falaId) { legenda(resto.join(" ")); setTimeout(() => { if (id === falaId) aoTerminarFala(); }, 2500); } } }); // identidade: não troca de voz
   return true;
 }
 function falarAparelho(texto) {
-  if (!vozLigada || !("speechSynthesis" in window)) return false;
+  if (!vozLigada || !("speechSynthesis" in window) || !vozPt) return false; // sem a voz definida: só texto
   const cancelou = !ackAtivo && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!ackAtivo) speechSynthesis.cancel(); // um "um instante" em andamento termina antes da resposta
   const id = ++falaId, partes = frases(texto);
@@ -1502,13 +1502,13 @@ function falarAck(t) {
   if (!vozLigada) return;
   if (voz.ligada()) {
     ackAtivo = true; pausarSentinela(); sessaoAudio("playback");
-    voz.falar([t], { rapido: true, aoTerminar: () => { ackAtivo = false; }, aoFalhar: () => { ackAtivo = false; falarAckAparelho(t); } });
+    voz.falar([t], { rapido: true, aoTerminar: () => { ackAtivo = false; }, aoFalhar: () => { ackAtivo = false; } });
     return;
   }
   falarAckAparelho(t);
 }
 function falarAckAparelho(t) {
-  if (!vozLigada || !("speechSynthesis" in window)) return;
+  if (!vozLigada || !("speechSynthesis" in window) || !vozPt) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.08); u.pitch = tomVoz();
   ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
   pausarSentinela(); sessaoAudio("playback"); speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), ehIOS ? 120 : 0);

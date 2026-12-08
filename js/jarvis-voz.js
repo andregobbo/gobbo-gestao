@@ -4,7 +4,9 @@
 import * as db from "./db.js";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
-let ativa = localStorage.getItem("jarvis_voz_neural") === "1";
+// Identidade (pedido do André, 08/12): a voz do JARVIS é sempre a definida no servidor (Macerio). Liga por padrão
+// em todo aparelho logado, antes mesmo da consulta ao servidor; só fica desligada se o servidor não tiver a voz.
+let ativa = localStorage.getItem("jarvis_voz_servidor") !== "0";
 let audio = null, desbloqueado = false, geracao = 0, atual = Promise.resolve(), tocando = false;
 let soltar = null; // encerra a espera da frase que estava tocando quando a fala é interrompida
 const memo = new Map();
@@ -34,7 +36,7 @@ export function desbloquear() {
   } catch { /* */ }
 }
 
-export const ligada = () => ativa;
+export const ligada = () => ativa && db.getModo() !== "demo";
 // o áudio guardado no aparelho é por voz: trocou a voz, não reaproveita o áudio da anterior
 const idVoz = () => localStorage.getItem("jarvis_voz_id") || "";
 export function marcarVoz(id) { if (id) localStorage.setItem("jarvis_voz_id", id); memo.clear(); }
@@ -60,7 +62,7 @@ export async function verificar() {
   try {
     const r = await chamar({ acao: "status" });
     const d = await r.json();
-    if (localStorage.getItem("jarvis_voz_neural") !== "0") definir(!!(d.chave && d.voz));
+    const tem = !!(d.chave && d.voz); definir(tem); localStorage.setItem("jarvis_voz_servidor", tem ? "1" : "0");
     if (d.azureVozId && d.azureVozId !== idVoz()) marcarVoz(d.azureVozId); // mesma voz no iPhone e no Mac
     return d;
   } catch { return { chave: false, voz: false }; }
@@ -74,7 +76,10 @@ async function gerar(texto, rapido) {
     const url = "https://voz.jarvis.local/" + encodeURIComponent(chave);
     let cache = null;
     try { cache = await caches.open(CACHE); const c = await cache.match(url); if (c) return URL.createObjectURL(await c.blob()); } catch { /* */ }
-    const r = await chamar({ acao: "falar", texto, rapido });
+    let r = await chamar({ acao: "falar", texto, rapido }).catch(() => null);
+    for (let t = 1; t <= 2 && (!r || (!r.ok && r.status >= 500)); t++) { // instabilidade: tenta de novo antes de desistir
+      await new Promise(ok => setTimeout(ok, 500 * t)); r = await chamar({ acao: "falar", texto, rapido }).catch(() => null); }
+    if (!r) throw new Error("voz sem rede");
     if (!r.ok || !(r.headers.get("Content-Type") || "").includes("audio")) {
       const e = await r.text().catch(() => ""); throw new Error("voz " + r.status + " " + e.slice(0, 200));
     }
