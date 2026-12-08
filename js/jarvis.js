@@ -775,7 +775,7 @@ async function dolarAgora() {
   } catch { return null; }
 }
 async function bomDiaParceiro() {
-  trilhaBomDia(); // abertura animada SÓ no bom dia: AC/DC no Spotify (ou a trilha do aparelho, se não houver Spotify aberto)
+  trilhaBomDia(); // abertura SÓ no bom dia e no briefing: Back in Black, do AC/DC, no Spotify (sem Spotify, fala sem música)
   const novo = carregarClima(true).catch(() => clima);
   const [c, b, usd] = await Promise.all([clima ? Promise.resolve(clima) : Promise.race([novo, new Promise(r => setTimeout(() => r(clima), 2500))]), briefingDoDia(), dolarAgora()]);
   briefing();
@@ -1461,7 +1461,7 @@ function interpretar(txt) {
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) return "A minha voz é a que definimos, André, é a identidade do JARVIS. Se ela um dia falhar, eu respondo por escrito em vez de falar com outra voz.";
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
-  if (/(briefing|resumo da manha|primeira interacao|(apresent|mostr)[a-z]*[a-z ,]{0,40}bom dia|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
+  if (/(briefing|resumo da manha|resumo do dia|resumo de hoje|panorama do dia|como (?:esta|ta) (?:o )?(?:meu )?dia|primeira interacao|(apresent|mostr)[a-z]*[a-z ,]{0,40}bom dia|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
   const cumprimento = txt.match(/^\s*(?:jarvis[\s,!.]*)?(?:bom dia|boa tarde|boa noite|ol[aá]|oi)\b[\s,!.]*(?:jarvis\b[\s,!.]*)?(.*)$/i);
   if (cumprimento && localStorage.getItem("jarvis_saudacao_dia") !== hoje()) {
@@ -1607,7 +1607,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j77";
+const VER_J = "j78";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1625,20 +1625,21 @@ function soltarFala(atraso = 0) {
   const t = falaPresa; falaPresa = null;
   if (t) setTimeout(() => falar(t), atraso);
 }
-function trilhaReserva(atraso) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; soltarFala(atraso); }
+// Bom dia e briefing: SÓ o Back in Black no Spotify (pedido do André, 08/12: nada de outra música). Se o Spotify não
+// der, o JARVIS fala sem música, nunca com a trilha gerada no aparelho.
+function semMusica(atraso) { spotifyFundoAte = 0; soltarFala(atraso); }
 function trilhaBomDia() {
   if (!trilha.ligada()) return;
   if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
   prenderFala = true;
-  soltaTimer = setTimeout(() => trilhaReserva(0), 4500); // Spotify demorou: não deixa o André esperando
+  soltaTimer = setTimeout(() => semMusica(0), 9000); // Spotify muito lento: fala sem música (se ele entrar depois, fica de fundo)
   spotify.tocarAbertura({ abrirApp: ehIOS }).then(res => {
-    if (!prenderFala) return; // a reserva já entrou
-    if (res === "tocando") { clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; sessaoAudio("playback"); soltarFala(2200); }
+    if (res === "tocando") { spotifyFundoAte = Date.now() + 5 * 60000; if (!prenderFala) return; clearTimeout(soltaTimer); sessaoAudio("playback"); soltarFala(2200); }
     else if (res === "abrindo") {
       clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; esperarVolta = true;
-      soltaTimer = setTimeout(() => { if (esperarVolta && !document.hidden) { spotifyFundoAte = 0; trilhaReserva(0); } }, 6000); // o app não abriu
-    } else { clearTimeout(soltaTimer); trilhaReserva(1800); }
-  }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); trilhaReserva(0); } });
+      soltaTimer = setTimeout(() => { if (esperarVolta && !document.hidden) semMusica(0); }, 6000); // o app não abriu
+    } else if (prenderFala) { clearTimeout(soltaTimer); semMusica(0); }
+  }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); semMusica(0); } });
 }
 let perguntaInterrompida = "";
 document.addEventListener("visibilitychange", () => {

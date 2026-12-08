@@ -131,24 +131,31 @@ async function tocar(t) {
 // Abertura do bom dia: "Back in Black" (AC/DC), como no filme. Resultado: "tocando" (já saiu num Spotify aberto),
 // "abrindo" (nenhum Spotify aberto e abrirApp: abre o app no iPhone e o servidor dá o play assim que ele aparecer) ou false.
 let aberturaEm = 0, faixaAbertura = null;
+// Back in Black, do AC/DC (a faixa oficial que o André mostrou, 08/12): fixa, sem busca, para entrar rápido e nunca errar a música.
+const BACK_IN_BLACK = { id: "08mG3Y1vljYA6bvDt4Wqkj", uri: "spotify:track:08mG3Y1vljYA6bvDt4Wqkj" };
+// manda o pedido mesmo que o iPhone saia do JARVIS para abrir o Spotify logo em seguida (keepalive)
+async function funcaoQueFica(corpo) {
+  const cli = await ctx.db.supabase();
+  const { data: { session } } = await cli.auth.getSession();
+  const { SUPABASE_URL, SUPABASE_KEY } = await import("./config.js");
+  return fetch(SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/jarvis-spotify", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json",
+    apikey: SUPABASE_KEY, Authorization: "Bearer " + (session?.access_token || SUPABASE_KEY) }, body: JSON.stringify(corpo) });
+}
 export async function tocarAbertura(op = {}) {
   if (Date.now() - aberturaEm < 10 * 60000) return "tocando"; // já tocou neste bom dia
   if (!(await conectado())) return false;
-  const [ap, f] = await Promise.all([aparelho().catch(() => null), faixaAbertura ? Promise.resolve(faixaAbertura) : (async () => {
-    const r = await api("/search?" + new URLSearchParams({ q: "track:Back in Black artist:AC/DC", type: "track", limit: "5", market: "from_token" }));
-    return (r?.tracks?.items || []).find(x => /back in black/i.test(x.name) && !/live|ao vivo/i.test(x.name)) || r?.tracks?.items?.[0] || null;
-  })().catch(() => null)]);
-  if (!f) return false;
-  faixaAbertura = f;
+  const f = BACK_IN_BLACK, ap = await aparelho().catch(() => null);
   if (!ap) {
     if (!op.abrirApp) return false;
-    funcao({ acao: "tocar_quando_abrir", corpo: { uris: [f.uri] }, esperar: 35 }).catch(() => {});
     aberturaEm = Date.now();
-    location.href = "spotify:track:" + f.id; // abre o app do Spotify direto (sem passar pelo navegador)
+    const pedido = { acao: "tocar_quando_abrir", corpo: { uris: [f.uri], position_ms: 0 }, esperar: 35 };
+    funcaoQueFica(pedido).catch(() => funcao(pedido).catch(() => {})); // sem keepalive no aparelho: vai pelo caminho normal
+    await new Promise(r => setTimeout(r, 350)); // dá tempo do pedido sair antes de trocar de app
+    location.href = f.uri; // abre o app do Spotify direto na faixa; o servidor dá o play assim que o iPhone aparecer
     return "abrindo";
   }
   await api(`/me/player/shuffle?state=false&device_id=${encodeURIComponent(ap.id)}`, { method: "PUT" }).catch(() => {});
-  await api(`/me/player/play?device_id=${encodeURIComponent(ap.id)}`, { method: "PUT", body: JSON.stringify({ uris: [f.uri] }) });
+  await api(`/me/player/play?device_id=${encodeURIComponent(ap.id)}`, { method: "PUT", body: JSON.stringify({ uris: [f.uri], position_ms: 0 }) });
   aberturaEm = Date.now();
   return "tocando";
 }
