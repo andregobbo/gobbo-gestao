@@ -275,6 +275,18 @@ function grafoCerebro() {
       ags.forEach(a => { if (sem(a.nome).split(/\s+/).some(p => p.length > 3 && w.includes(p))) ligas.push([id, "ag:" + a.id]); });
     });
   }
+  // conversa de agora: cada assunto vira um ponto, ligado à área que ele cita (09/12, "conversa vira mapa mental")
+  const falas = hist.filter(h => h.role === "user").slice(-8);
+  if (falas.length) {
+    hub("h:conversa", "Conversa de agora", `${falas.length} assunto(s) desta conversa.`);
+    falas.forEach((h, i) => {
+      const id = "cv:" + i, txt = String(h.content || "").replace(/^\s*jarvis[\s,]*/i, "");
+      folha("h:conversa", id, txt.length > 34 ? txt.slice(0, 33) + "…" : txt, { grupo: "assunto da conversa", info: txt, acao: "retomar esse assunto", fn: pedir(txt) });
+      const w = sem(txt);
+      ags.forEach(a => { if (sem(a.nome).split(/\s+/).some(p => p.length > 3 && w.includes(p))) ligas.push([id, "ag:" + a.id]); });
+      if (i) ligas.push(["cv:" + (i - 1), id]);
+    });
+  }
   // fila de tarefas do Claude
   const fila = pendentesFila();
   hub("h:fila", "Tarefas", fila.length ? `${fila.length} na fila do Claude.` : "Fila vazia.");
@@ -372,6 +384,7 @@ function msg(texto, quem, voz = false) {
   $("conversa").querySelector(".msg.ao-vivo")?.remove();
   const el = document.createElement("div"); el.className = "msg " + quem + (voz ? " voz" : ""); el.textContent = (voz && quem === "u" ? "🎙 " : "") + texto;
   $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
+  if (quem === "j" && painelPendente) { desenharPainel(painelPendente); painelPendente = null; }
   conv.msgs.push({ quem, texto, voz: !!voz, em: new Date().toISOString() }); conv.ultima = Date.now();
   clearTimeout(timerSalvar); timerSalvar = setTimeout(() => salvarConversa(), 1500);
 }
@@ -417,9 +430,12 @@ function resumoGeral() {
 
 // ---------------- modo aprendizado: o que o André ensina fica no banco (notas_internas, só sócios) ----------------
 const CHAVE_MEM = "jarvis_memoria";
-function memoria() {
+function memoriaTudo() {
   try { return JSON.parse(D().notas_internas?.find(x => x.chave === CHAVE_MEM)?.texto || "[]"); } catch { return []; }
 }
+// Memória com linha do tempo (09/12, ideia vista nos assistentes "JARVIS" mais completos): quando o André ensina algo
+// que atualiza um fato antigo ("meu carro agora é…"), o antigo não some: fica guardado como "valia até tal dia".
+const memoria = () => memoriaTudo().filter(m => !m.ate);
 async function gravarMemoria(lista) {
   await db.salvarMuitos("notas_internas", [{ chave: CHAVE_MEM, texto: JSON.stringify(lista), atualizado_em: new Date().toISOString() }], "chave");
 }
@@ -427,9 +443,15 @@ const palavras = t => sem(t).split(/[^a-z0-9]+/).filter(w => w.length > 3 && !["
 async function aprender(txt) {
   const fato = txt.trim().replace(/^que\s+/i, "");
   if (fato.length < 4) return "O que você quer que eu aprenda? Diga, por exemplo: “Jarvis, aprenda que o fechamento da Levíssima é na quinta”.";
-  const lista = memoria(); lista.push({ em: hoje(), texto: fato });
+  const lista = memoriaTudo(), wn = palavras(fato);
+  // mesmo assunto: a maioria das palavras importantes em comum com um fato ainda válido → o novo substitui o antigo
+  const velho = lista.filter(m => !m.ate).map(m => { const wv = palavras(m.texto), c = wn.filter(w => wv.includes(w)).length;
+    return { m, c, f: c / Math.max(1, Math.min(wn.length, wv.length)) }; }).filter(x => x.c >= 2 && x.f >= 0.6).sort((a, b) => b.f - a.f)[0];
+  if (velho && sem(velho.m.texto) === sem(fato)) return "Isso eu já sabia, André. Tá guardado.";
+  if (velho) { velho.m.ate = hoje(); velho.m.trocado_por = fato; }
+  lista.push({ em: hoje(), texto: fato });
   await gravarMemoria(lista);
-  return `Aprendido. Vou lembrar que ${fato}`;
+  return velho ? `Atualizado, André. Antes eu sabia que ${velho.m.texto}; agora fica: ${fato}. O antigo guardei no histórico.` : `Aprendido. Vou lembrar que ${fato}`;
 }
 // ---------------- caderno de estilo: respostas que o André marcou como "é assim que eu gosto" ----------------
 // Ficam em notas_internas (jarvis_estilo_exemplos). A ponte manda os exemplos parecidos com cada assunto para o Claude
@@ -477,8 +499,8 @@ async function guardarEstilo(txt) {
   ]);
 }
 async function esquecer(txt) {
-  const ws = palavras(txt), lista = memoria();
-  const fica = lista.filter(m => !ws.length || !ws.every(w => sem(m.texto).includes(w)));
+  const ws = palavras(txt), lista = memoriaTudo();
+  const fica = lista.filter(m => m.ate || !ws.length || !ws.every(w => sem(m.texto).includes(w)));
   if (fica.length === lista.length) return "Não encontrei nada parecido na minha memória.";
   await gravarMemoria(fica);
   return `Esqueci ${lista.length - fica.length} lembrança(s).`;
@@ -1183,6 +1205,77 @@ async function cerebro(txt, extra = {}) {
   }
 }
 
+// ---------------- painel gerado na hora (09/12): "Jarvis, monta um painel de …" ----------------
+// O Claude devolve os números em linhas CARD; o app desenha os cartões na conversa e fala só o comentário.
+const RE_PAINEL = /\b(mont|cri|ger|faz|fac|mostr|abr)[a-z]*\b[a-z ]{0,20}\b(painel|dashboard|quadro de numeros|quadro resumo)\b/;
+let painelPendente = null;
+async function pedirPainel(txt) {
+  const r = await cerebro(txt + "\n\n[PAINEL] Monte um painel para o André com 3 a 8 indicadores. Para CADA indicador escreva uma linha exatamente assim: " +
+    "CARD | título curto | valor (número com unidade, R$ ou %) | detalhe curto (comparação, tendência ou alerta) | nível (ok, atencao ou critico). " +
+    "Use só dados reais do painel da gestão ou de fontes conferidas; nada inventado. Depois das linhas CARD, escreva de 1 a 3 frases faladas, no seu jeito, comentando o que mais importa.");
+  const cards = [], resto = [];
+  String(r || "").split("\n").forEach(l => { const m = l.match(/^\s*[-•*]?\s*CARD\s*\|(.+)$/i);
+    if (m) { const [titulo, valor, detalhe, nivel] = m[1].split("|").map(x => x.trim()); if (titulo && valor) cards.push({ titulo, valor, detalhe: detalhe || "", nivel: sem(nivel || "ok") }); }
+    else resto.push(l); });
+  if (!cards.length) return r;
+  painelPendente = { titulo: txt.replace(/^\s*jarvis[\s,]*/i, "").slice(0, 80), cards: cards.slice(0, 8) };
+  return resto.join("\n").trim() || "Painel na tela, André.";
+}
+function desenharPainel(p) {
+  const el = document.createElement("div"); el.className = "painel-gerado";
+  el.innerHTML = `<small>${esc(p.titulo)}</small><div class="pg-grade">` + p.cards.map(c =>
+    `<div class="pg-card ${/crit/.test(c.nivel) ? "critico" : /aten/.test(c.nivel) ? "atencao" : "ok"}"><span>${esc(c.titulo)}</span><b>${esc(c.valor)}</b><em>${esc(c.detalhe)}</em></div>`).join("") + "</div>";
+  $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
+}
+
+// ---------------- modo reunião (09/12): o JARVIS escuta calado, como uma terceira pessoa na sala ----------------
+// "Jarvis, modo reunião" → transcreve tudo o que é dito, sem responder. "Jarvis, encerra a reunião" → resumo com decisões,
+// tarefas (quem faz o quê) e pendências. A ata fica guardada em notas_internas (jarvis_reunioes, só sócios).
+const RE_REUNIAO = /(modo reuniao|(grava|grave|anota|anote|acompanha|acompanhe|escuta|escute|registra|registre)[a-z ]{0,12}(a |essa |esta |nossa )?reuniao|comec[a-z]* (a |uma )?reuniao)/;
+const RE_FIM_REUNIAO = /(encerr|termin|finaliz|fim d|acab)[a-z ]{0,12}reuniao|resum[a-z]* (da |a )?reuniao|sair do modo reuniao/;
+let reuniao = null; // { inicio, falas: [], rec }
+function iniciarReuniao() {
+  if (!Rec) return "Esse navegador não deixa eu ouvir continuamente, André. No Mac, pelo Chrome, o modo reunião funciona.";
+  if (reuniao) return "Já tô na reunião, André, anotando tudo. Quando acabar, é só dizer: Jarvis, encerra a reunião.";
+  pausarSentinela();
+  reuniao = { inicio: new Date(), falas: [], rec: null };
+  setTimeout(() => { if (reuniao && !reuniao.rec && !window.speechSynthesis?.speaking) ouvirReuniao(); }, 12000); // sem voz: começa sozinho
+  return "Modo reunião ligado, André. Vou ficar quietinho, só anotando. Quando terminar, diga: Jarvis, encerra a reunião.";
+}
+function ouvirReuniao() {
+  if (!reuniao || reuniao.rec) return;
+  const r = reuniao.rec = new Rec(); r.lang = "pt-BR"; r.continuous = true; r.interimResults = false;
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
+      const f = e.results[i][0].transcript.trim(); if (!f) continue;
+      if (RE_FIM_REUNIAO.test(sem(f))) { enviar("encerra a reunião"); return; }
+      reuniao.falas.push({ h: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), f });
+      $("subEstado").textContent = `reunião · ${reuniao.falas.length} trecho(s) anotado(s)`; legenda("📝 " + f);
+    }
+  };
+  r.onend = () => { if (reuniao) { reuniao.rec = null; setTimeout(ouvirReuniao, 300); } }; // o navegador corta de tempos em tempos
+  r.onerror = e => { if (e.error === "not-allowed" && reuniao) { reuniao = null; responder("Preciso do microfone liberado para o modo reunião, André."); } };
+  try { r.start(); estado("ouvindo"); } catch { reuniao.rec = null; }
+}
+async function encerrarReuniao() {
+  const rn = reuniao; reuniao = null;
+  if (rn?.rec) { try { rn.rec.abort(); } catch { /* */ } }
+  legenda(""); retomarSentinela();
+  if (!rn || !rn.falas.length) return "Encerrei, André, mas não peguei nenhuma fala nessa reunião.";
+  const min = Math.max(1, Math.round((Date.now() - rn.inicio) / 60000));
+  const transcricao = rn.falas.map(x => `[${x.h}] ${x.f}`).join("\n").slice(-12000);
+  const r = await cerebro(`[REUNIÃO] O André gravou uma reunião de ${min} minuto(s). Transcrição automática (pode ter erros de reconhecimento):\n${transcricao}\n\n` +
+    "Faça a ata no seu jeito, curta e falada: do que se tratou, as decisões, as tarefas (quem faz o quê e até quando, se foi dito) e o que ficou pendente. " +
+    "Termine perguntando se ele quer que você coloque as tarefas na fila.");
+  try {
+    const nota = D().notas_internas?.find(x => x.chave === "jarvis_reunioes");
+    const lista = (() => { try { return JSON.parse(nota?.texto || "[]"); } catch { return []; } })();
+    lista.push({ em: rn.inicio.toISOString(), minutos: min, transcricao, ata: String(r || "").slice(0, 4000) });
+    await db.salvarMuitos("notas_internas", [{ chave: "jarvis_reunioes", texto: JSON.stringify(lista.slice(-20)), atualizado_em: new Date().toISOString() }], "chave");
+  } catch { /* a ata ainda aparece na conversa */ }
+  return r;
+}
+
 // ---------------- fila de tarefas: o JARVIS anota, o Claude executa (rotina agendada) ----------------
 const pendentesFila = () => (D().jarvis_tarefas || []).filter(x => x.status === "nova" || x.status === "em_andamento");
 async function novaTarefa(tipo, texto) {
@@ -1241,6 +1334,9 @@ function interpretar(txt) {
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
   if (RE_STATUS_SISTEMA.test(t)) return statusSistema();
+  if (reuniao && RE_FIM_REUNIAO.test(t)) return encerrarReuniao();
+  if (RE_REUNIAO.test(t)) return iniciarReuniao();
+  if (RE_PAINEL.test(t)) return pedirPainel(txt);
   { const ag = falarComAgente(t); if (ag) return ag; }
   if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
   if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
@@ -1422,6 +1518,7 @@ function aoTerminarFala() {
   legenda(""); estado("pronto");
   if (trilhaNaFala) { trilhaNaFala = false; trilha.parar(); }
   if (Date.now() < spotifyFundoAte) spotify.comando("continua")?.catch(() => {}); // se a fala pausou o Spotify, ele volta
+  if (reuniao && !reuniao.rec) { setTimeout(ouvirReuniao, 400); return; } // modo reunião: começa a anotar quando ele termina de falar
   if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
 }
 // iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
@@ -1436,7 +1533,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j63";
+const VER_J = "j64";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1691,7 +1788,7 @@ function iniciarSentinela() {
   try { recSent.start(); } catch { recSent = null; }
 }
 function pausarSentinela() { sentPausada = true; if (recSent) { try { recSent.abort(); } catch { /* */ } recSent = null; } }
-function retomarSentinela() { sentPausada = false; if (sentinela) setTimeout(iniciarSentinela, 500); }
+function retomarSentinela() { if (reuniao) return; sentPausada = false; if (sentinela) setTimeout(iniciarSentinela, 500); }
 function alternarSentinela(liga) {
   sentinela = liga;
   $("bSent").classList.toggle("off", !liga);
@@ -1723,7 +1820,7 @@ async function subirAnexos(lista) {
 // propostas, status…), o cérebro a reescreve no jeito JARVIS — parceiro, natural, com humor leve — usando SÓ aqueles dados.
 // Comandos rápidos (música, abrir telas) e tudo de segurança ficam de fora. Se o Mac não responder em 25 s, vale a resposta pronta.
 let respostaDoCerebro = false;
-const NAO_CONVERSAR = /(seguranca|codigo|senha|coacao|emergencia|intrus|tentativa|acesso indevido|contato de|biometria)/;
+const NAO_CONVERSAR = /(reuniao|painel|dashboard|seguranca|codigo|senha|coacao|emergencia|intrus|tentativa|acesso indevido|contato de|biometria)/;
 async function emTomDeConversa(txt, r) {
   if (respostaDoCerebro || typeof r !== "string" || db.getModo() !== "supabase") return r;
   if (r.length < 90 && !/[•\n]/.test(r)) return r; // resposta curta de comando: já é rápida e direta
