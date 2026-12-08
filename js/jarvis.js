@@ -772,13 +772,13 @@ const RE_ABRIR_CEREBRO = /^\s*(jarvis[\s,]*)?(abr[ae]|abrir|mostr[ae]|mostrar|ve
 // Reserva do Google: quando o limite do Claude acaba, a ponte responde pelo Gemini (camada gratuita). A chave vai para o cofre do servidor.
 async function configurarGemini() {
   if (db.getModo() !== "supabase") return "André, a reserva do Google só funciona com o login real.";
-  const chave = await pedirChave({ tit: "◈ Reserva do Google (Gemini)", ph: "AIza…",
-    sub: "Cole a chave da API do Gemini, criada em <b>aistudio.google.com</b> (Get API key; começa com <b>AIza</b>). Use o plano gratuito, sem cadastrar cartão. Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
+  const chave = await pedirChave({ tit: "◈ Reserva do Google (Gemini)", ph: "AQ.… (cole a chave aqui)",
+    sub: "Cole a chave da API do Gemini, criada em <b>aistudio.google.com</b> (botão <b>Copiar chave</b>; começa com <b>AQ.</b> ou <b>AIza</b>). Use o plano gratuito, sem cadastrar cartão. Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
   if (!chave) return "Tudo bem, André. Deixei a reserva do Google como estava.";
   const cli = await db.supabase();
   const { data, error } = await cli.rpc("jarvis_definir_chave_gemini", { chave });
   if (error) return "André, não consegui gravar a chave (" + error.message + ").";
-  if (data === "formato") return "André, essa chave não parece do Gemini. Ela começa com AIza e não tem espaços. Nada foi gravado.";
+  if (data === "formato") return "André, essa chave não parece do Gemini. Ela começa com AQ. ou AIza e não tem espaços. Nada foi gravado.";
   return "Fechado, André! Chave do Google no cofre. Agora, se o Claude bater no limite, eu respondo pelo Google no mesmo estilo, e depois conto tudo pro Claude quando ele voltar.";
 }
 async function configurarCerebro() {
@@ -1141,7 +1141,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j47";
+const VER_J = "j48";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
