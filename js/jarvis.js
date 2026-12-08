@@ -631,6 +631,9 @@ async function bomDiaParceiro() {
 }
 async function saudar() {
   // primeira saudação do dia (em qualquer aparelho): o bom dia completo de parceiro; as seguintes são só cumprimento
+  // madrugou antes da rotina das 5h terminar: cumprimenta sem gastar o bom dia completo (ele sai no próximo "bom dia")
+  if (localStorage.getItem("jarvis_saudacao_dia") !== hoje() && new Date().getHours() < 7 && !(await briefingDoDia()))
+    return `${saudacao()}, André! Madrugou, hein? Meu bom dia completo ainda tá sendo preparado, fica pronto lá pelas 5 e pouco. É só me dar bom dia de novo daqui a pouco. Enquanto isso, o que manda?`;
   if (await primeiraDoDia()) return bomDiaParceiro();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
@@ -1074,7 +1077,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j41";
+const VER_J = "j42";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
