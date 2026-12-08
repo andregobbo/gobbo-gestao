@@ -1607,7 +1607,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j78";
+const VER_J = "j79";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1632,8 +1632,8 @@ function trilhaBomDia() {
   if (!trilha.ligada()) return;
   if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
   prenderFala = true;
-  soltaTimer = setTimeout(() => semMusica(0), 9000); // Spotify muito lento: fala sem música (se ele entrar depois, fica de fundo)
-  spotify.tocarAbertura({ abrirApp: ehIOS }).then(res => {
+  soltaTimer = setTimeout(() => semMusica(0), 3500); // sem esperar: o Spotify que entrar depois fica de fundo
+  spotify.tocarAbertura({ abrirApp: false }).then(res => { // nunca troca de app: toca direto pelo Spotify Connect
     if (res === "tocando") { spotifyFundoAte = Date.now() + 5 * 60000; if (!prenderFala) return; clearTimeout(soltaTimer); sessaoAudio("playback"); soltarFala(2200); }
     else if (res === "abrindo") {
       clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; esperarVolta = true;
@@ -1684,7 +1684,6 @@ function falar(texto) {
   if (document.hidden) { registrarSituacao("resposta_segurada", { tamanho: texto.length }); falaPresa = texto; esperarVolta = true; legenda(frases(texto)[0] || ""); estado("pronto"); return true; } // telefone tocou / saiu do app: fala quando voltar
   ultimaFala = texto;
   if (prenderFala) { falaPresa = texto; legenda(frases(texto)[0] || ""); return true; } // a música do bom dia entra primeiro
-  if (sextou() && trilha.ligada()) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; } // sextou: trilha em todas as respostas
   if (!voz.ligada()) return falarAparelho(texto);
   const id = ++falaId, partes = blocosVoz(frases(texto));
   pausarSentinela(); sessaoAudio("playback"); estado("falando");

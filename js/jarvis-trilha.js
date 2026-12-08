@@ -88,8 +88,10 @@ function nota(t, freq, dur, g, tipo, vol, corte) {
   saida.connect(v); v.connect(g); o.start(t); o.stop(t + dur + 0.02);
 }
 
+// 08/12: o André não quer a trilha gerada no aparelho ("música de videogame"): a única música de fundo é o Back in Black no Spotify.
+const TRILHA_DESATIVADA = true;
 export function iniciar(volume = 0.16) {
-  if (!ctx || tocando || !ligada()) return;
+  if (TRILHA_DESATIVADA || !ctx || tocando || !ligada()) return;
   try {
     if (ctx.state === "suspended") ctx.resume();
     tocando = true;
