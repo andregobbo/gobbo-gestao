@@ -127,6 +127,22 @@ async function tocar(t) {
   const onde = ap.is_active ? "" : ` no ${ap.name}`;
   return umDe([`Tocando ${e.fala}${onde}. Solta o som!`, `Saindo ${e.fala}${onde}, André.`, `Na pista: ${e.fala}${onde}.`]);
 }
+// Abertura do bom dia (pedido do André, 08/12): "Back in Black", do AC/DC, como no filme. Só toca se já houver um
+// Spotify aberto em algum aparelho (não sai do JARVIS para abrir o app no meio do bom dia). true = tocou.
+let aberturaEm = 0;
+export async function tocarAbertura() {
+  if (Date.now() - aberturaEm < 10 * 60000) return true; // já tocou neste bom dia
+  if (!(await conectado())) return false;
+  const ap = await aparelho().catch(() => null);
+  if (!ap) return false;
+  const r = await api("/search?" + new URLSearchParams({ q: "track:Back in Black artist:AC/DC", type: "track", limit: "5", market: "from_token" }));
+  const f = (r?.tracks?.items || []).find(x => /back in black/i.test(x.name) && !/live|ao vivo/i.test(x.name)) || r?.tracks?.items?.[0];
+  if (!f) return false;
+  await api(`/me/player/shuffle?state=false&device_id=${encodeURIComponent(ap.id)}`, { method: "PUT" }).catch(() => {});
+  await api(`/me/player/play?device_id=${encodeURIComponent(ap.id)}`, { method: "PUT", body: JSON.stringify({ uris: [f.uri] }) });
+  aberturaEm = Date.now();
+  return true;
+}
 async function volume(t) {
   const st = await api("/me/player");
   if (!st?.device) return "André, não tem nada tocando no Spotify agora pra eu mexer no volume.";

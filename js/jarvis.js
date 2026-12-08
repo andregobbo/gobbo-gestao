@@ -677,7 +677,7 @@ async function dolarAgora() {
   } catch { return null; }
 }
 async function bomDiaParceiro() {
-  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; // trilha animada SÓ no bom dia (some quando ele termina de falar)
+  trilhaBomDia(); // abertura animada SÓ no bom dia: AC/DC no Spotify (ou a trilha do aparelho, se não houver Spotify aberto)
   const novo = carregarClima(true).catch(() => clima);
   const [c, b, usd] = await Promise.all([clima ? Promise.resolve(clima) : Promise.race([novo, new Promise(r => setTimeout(() => r(clima), 2500))]), briefingDoDia(), dolarAgora()]);
   briefing();
@@ -1042,7 +1042,7 @@ async function bomDiaCompleto(resto = "") {
       "(ex.: numa viagem: tempo no destino, trânsito e condições das estradas, rota e tempo de viagem, pedágios, alertas e dicas úteis)" : "") +
     ". Sem markdown. Nada de dados da Gobbo, a menos que ele peça.\n\n" + dados;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: contextoGestao(), profundo: !!resto }).catch(() => null);
-  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
+  trilhaBomDia();
   if (r) { conv.noClaude = true; return r; }
   return base || bomDiaParceiro();
 }
@@ -1059,7 +1059,7 @@ async function briefingConversado(txt) {
     "(se ele estiver te mostrando para alguém, cumprimente os convidados e apresente-se rapidinho antes). Use SÓ os dados abaixo, sem inventar " +
     "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Feche com a parte do Palmeiras, se houver. Sem markdown.\n\n" + base;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
-  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
+  trilhaBomDia();
   if (r) { conv.noClaude = true; return r; }
   return base;
 }
@@ -1168,7 +1168,7 @@ function interpretar(txt) {
   }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
-  { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; return sp; } } // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
+  { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; spotifyFundoAte = 0; return sp; } } // ele assumiu o controle da música // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
@@ -1353,6 +1353,7 @@ let trilhaNaFala = false;
 function aoTerminarFala() {
   legenda(""); estado("pronto");
   if (trilhaNaFala) { trilhaNaFala = false; trilha.parar(); }
+  if (Date.now() < spotifyFundoAte) spotify.comando("continua")?.catch(() => {}); // se a fala pausou o Spotify, ele volta
   if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
 }
 // iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
@@ -1367,13 +1368,26 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j55";
+const VER_J = "j56";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
   "Sextou, parceiro! Semana vencida, missão cumprida. Bora fechar com chave de ouro: o que manda?",
   "É sexta, André! O fim de semana já tá no aquecimento. Pode mandar que eu respondo no ritmo de sextou!"];
-function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
+// Com o AC/DC tocando no Spotify, a fala do JARVIS só abaixa a música ("transient"), em vez de pará-la.
+let spotifyFundoAte = 0;
+function sessaoAudio(tipo) { if (tipo === "playback" && Date.now() < spotifyFundoAte) tipo = "transient"; try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
+// Bom dia (pedido do André, 08/12): "Back in Black", do AC/DC, no Spotify, como no filme. Sem Spotify aberto em nenhum
+// aparelho, fica a trilha animada gerada no aparelho. "sem música" desliga as duas.
+function trilhaBomDia() {
+  if (!trilha.ligada()) return;
+  if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
+  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
+  spotify.tocarAbertura().then(ok => {
+    if (!ok) return;
+    spotifyFundoAte = Date.now() + 5 * 60000; trilhaNaFala = false; trilha.parar(.5); sessaoAudio("playback");
+  }).catch(() => {});
+}
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
   if (!vozLigada) return false;
@@ -1792,7 +1806,7 @@ async function iniciar() {
   // aviso que chega enquanto o André fala (ou o JARVIS pensa/fala) espera a vez: nunca atravessa a fala dele
   const responderQuandoLivre = (t, p, n = 0) => (ouvindo || (n < 80 && ["ouvindo", "pensando", "falando"].includes(estadoAtual)))
     ? setTimeout(() => responderQuandoLivre(t, p, n + 1), 1500) : responder(t, p);
-  if (!seg.emCoacao()) avisos.iniciar({ db, responder: responderQuandoLivre, aparelho: trava.aparelho, outroEmUso }).catch(() => {});
+  if (!seg.emCoacao()) avisos.iniciar({ db, responder: responderQuandoLivre, mostrar: t => msg(t, "j"), aparelho: trava.aparelho, outroEmUso }).catch(() => {});
   ligarCanalAparelhos().catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
   if (new URLSearchParams(location.search).has("avisos")) { history.replaceState(null, "", location.pathname); setTimeout(() => enviar("meus avisos"), 1200); }

@@ -62,9 +62,10 @@ export async function iniciar(c) {
   if (!cl.getChannels().some(x => x.topic === "realtime:jarvis-avisos")) {
     cl.channel("jarvis-avisos").on("postgres_changes", { event: "INSERT", schema: "public", table: "jarvis_avisos" }, p => {
       const a = p.new; atualizar();
-      if (document.visibilityState === "visible" && !(ctx.outroEmUso && ctx.outroEmUso())) ctx.responder(`Aviso: ${a.titulo}${a.texto ? ". " + a.texto : ""}`);
+      // só escrito, sem falar: o JARVIS fala apenas quando o André aciona (pedido de 08/12)
+      if (document.visibilityState === "visible" && !(ctx.outroEmUso && ctx.outroEmUso())) (ctx.mostrar || ctx.responder)(`Aviso: ${a.titulo}${a.texto ? ". " + a.texto : ""}`);
     }).subscribe();
   }
   const n = (await naoLidos()).length;
-  if (n) setTimeout(() => ctx.responder(`André, você tem ${n} aviso(s) novo(s). Diga “Jarvis, meus avisos” ou toque no sino.`), 2500);
+  if (n) setTimeout(() => (ctx.mostrar || ctx.responder)(`Você tem ${n} aviso(s) novo(s). Diga “Jarvis, meus avisos” ou toque no sino.`), 2500); // escrito, sem falar
 }
