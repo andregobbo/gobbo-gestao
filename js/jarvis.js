@@ -368,13 +368,33 @@ async function aprender(txt) {
 // seguir o mesmo jeito, e a conversa "J.A.R.V.I.S. – desenvolvimento" usa a lista para afinar o JARVIS.
 const CHAVE_ESTILO = "jarvis_estilo_exemplos";
 const RE_ESTILO = /(gostei (dessa|desta|disso|da sua|dessa sua|muito dessa) (resposta|forma|jeito)|gostei (desse|deste) (jeito|estilo)|(guard|salv|grav|anot)[ae]r? (esse|este|essa|esta|o|a) (estilo|jeito|resposta|conversa)|adicion[ae]r? (essa|esta|a) (conversa|resposta)|jarvis desenvolvimento|caderno de estilo|responda sempre (assim|desse jeito)|e assim que eu gosto|e desse jeito que eu gosto)/;
+// Correção: "Jarvis, gostaria que você tivesse respondido assim…" → guarda a pergunta, a resposta e como ele queria,
+// e o Claude refaz na hora do jeito pedido. As correções valem mais que os exemplos nas próximas conversas.
+const RE_CORRECAO = /(gostaria que (voce )?(tivesse )?(respondido|falado|respondesse|falasse|dito)|queria que (voce )?(tivesse )?(respondido|falado|respondesse|falasse|dito)|deveria ter (respondido|falado|dito)|era (pra|para) (voce )?(ter )?(respondido|falado|dito)|da proxima vez,? (responda|fale|me responda|diga)|nao gostei (dessa|desta|da|dessa sua) (resposta|forma|jeito)|nao gostei (do|desse|deste) jeito|prefiro que (voce )?(responda|fale)|nao e (assim|desse jeito) que eu (quero|gosto)|corrig(e|ir|indo) (sua|essa|a) resposta)/;
+async function guardarCorrecao(txt) {
+  let i = hist.length - 1;
+  while (i >= 1 && (hist[i].role !== "assistant" || RE_ESTILO.test(sem(hist[i - 1].content || "")) || RE_CORRECAO.test(sem(hist[i - 1].content || "")))) i--;
+  if (i < 1 || hist[i].role !== "assistant") return "André, nesta conversa ainda não tenho resposta minha pra corrigir. Pergunta algo e, se não curtir, me fala: gostaria que você tivesse respondido assim, assim.";
+  let resposta = String(hist[i].content).trim();
+  for (const f of FECHOS) if (resposta.endsWith(f)) resposta = resposta.slice(0, -f.length).trim();
+  const lista = exemplosEstilo();
+  lista.push({ tipo: "correcao", em: new Date().toISOString(), pergunta: String(hist[i - 1].content).slice(0, 600), resposta: resposta.slice(0, 2500), como_queria: txt.trim().slice(0, 800) });
+  await db.salvarMuitos("notas_internas", [{ chave: CHAVE_ESTILO, texto: JSON.stringify(lista.slice(-80)), atualizado_em: new Date().toISOString() }], "chave");
+  const ok = umDe(["Anotado, André! Ajuste registrado no meu caderno.", "Entendido, parceiro. Correção anotada, não repito o erro.", "Fechado! Já guardei como você quer."]);
+  if (db.getModo() === "supabase" && await verPonte()) {
+    const r = await cerebro(`O André corrigiu sua última resposta. Pergunta dele: "${String(hist[i - 1].content).slice(0, 600)}". O que ele disse sobre como queria: "${txt.trim()}". ` +
+      "Refaça AGORA a resposta exatamente do jeito que ele pediu (mesmo assunto, no jeitão JARVIS), sem pedir desculpas longas e sem explicar a correção; no máximo uma tirada curta de que entendeu.");
+    if (r && !/^André, (o Mac|detectei|não consegui)/.test(r)) return ok + " Refazendo do seu jeito:\n\n" + r;
+  }
+  return ok + " Daqui pra frente eu respondo desse jeito.";
+}
 function exemplosEstilo() {
   try { return JSON.parse(D().notas_internas?.find(x => x.chave === CHAVE_ESTILO)?.texto || "[]"); } catch { return []; }
 }
 async function guardarEstilo(txt) {
   // a última troca de verdade (pula as confirmações do próprio caderno)
   let i = hist.length - 1;
-  while (i >= 1 && (hist[i].role !== "assistant" || RE_ESTILO.test(sem(hist[i - 1].content || "")))) i--;
+  while (i >= 1 && (hist[i].role !== "assistant" || RE_ESTILO.test(sem(hist[i - 1].content || "")) || RE_CORRECAO.test(sem(hist[i - 1].content || "")))) i--;
   if (i < 1 || hist[i].role !== "assistant") return "André, nesta conversa ainda não tenho uma resposta minha pra guardar. Manda uma pergunta e, se curtir, é só falar: gostei dessa, guarda o estilo.";
   let resposta = String(hist[i].content).trim();
   for (const f of FECHOS) if (resposta.endsWith(f)) resposta = resposta.slice(0, -f.length).trim(); // tira o "mais alguma coisa?" do app
@@ -875,6 +895,7 @@ function casa(t) {
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (seg.emCoacao()) return fachada(t);
+  if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
@@ -1053,7 +1074,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j39";
+const VER_J = "j40";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {

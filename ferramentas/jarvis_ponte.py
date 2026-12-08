@@ -178,12 +178,34 @@ def exemplos_estilo(pergunta, so_parecidos=False):
         return []
     norm = lambda x: re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFD", x.lower()).encode("ascii", "ignore").decode())
     ws = {w for w in norm(pergunta).split() if len(w) > 3}
-    nota = lambda e: len(ws & {w for w in norm(e.get("pergunta", "") + " " + e.get("resposta", "")).split() if len(w) > 3})
+    nota = lambda e: len(ws & {w for w in norm(e.get("pergunta", "") + " " + e.get("resposta", "") + " " + e.get("como_queria", "")).split() if len(w) > 3})
+    correcoes = [e for e in lista if e.get("tipo") == "correcao"]
+    lista = [e for e in lista if e.get("tipo") != "correcao"]
+    corr_sel = sorted(correcoes, key=nota, reverse=True)[:3] if so_parecidos else (
+        [e for e in sorted(correcoes, key=nota, reverse=True) if nota(e) >= 1][:4] + [e for e in reversed(correcoes)][:8])
+    corr_sel = [e for k, e in enumerate(corr_sel) if e not in corr_sel[:k]]
+    if so_parecidos:
+        corr_sel = [e for e in corr_sel if nota(e) >= 1]
     parecidos = [e for e in sorted(lista, key=nota, reverse=True) if nota(e) >= 1][:2 if so_parecidos else 4]
     if so_parecidos:
-        return parecidos
+        return corr_sel + parecidos
     escolhidos = parecidos + [e for e in reversed(lista) if e not in parecidos][: max(0, 6 - len(parecidos))]
-    return escolhidos
+    return corr_sel + escolhidos
+
+
+def fmt_estilo(ex):
+    """Correções (o que o André pediu para mudar) e exemplos aprovados, prontos para o Claude."""
+    corr = [e for e in ex if e.get("tipo") == "correcao"]
+    bons = [e for e in ex if e.get("tipo") != "correcao"]
+    out = ""
+    if corr:
+        out += ("\n\nCORREÇÕES QUE O ANDRÉ JÁ TE PEDIU (valem mais que tudo; nunca repita o erro):\n"
+                + "\n".join(f"- Ele perguntou: {e.get('pergunta','')[:300]}\n  Você respondeu: {e.get('resposta','')[:600]}\n  Como ele queria: {e.get('como_queria','')[:600]}" for e in corr))
+    if bons:
+        out += ("\n\nRespostas suas que o André marcou como \"é assim que eu gosto\" (siga o mesmo estilo: tom, tamanho, humor e jeito de organizar, "
+                "principalmente quando o assunto for parecido; não copie o conteúdo nem os dados, que podem estar desatualizados):\n"
+                + "\n".join(f"- André: {e.get('pergunta','')[:300]}\n  Você: {e.get('resposta','')[:1200]}" for e in bons))
+    return out
 
 
 def montar_texto(p, iniciada):
@@ -197,14 +219,11 @@ def montar_texto(p, iniciada):
             texto += "\n\nO que você já sabe do André (afinidade construída nas conversas):\n" + "\n".join("- " + x["texto"] for x in af[-60:])
         ex = exemplos_estilo(p["pergunta"])
         if ex:
-            texto += ("\n\nRespostas suas que o André marcou como \"é assim que eu gosto\" (siga o mesmo estilo: tom, tamanho, humor e jeito de organizar, "
-                      "principalmente quando o assunto for parecido; não copie o conteúdo nem os dados, que podem estar desatualizados):\n"
-                      + "\n".join(f"- André: {e.get('pergunta','')[:300]}\n  Você: {e.get('resposta','')[:1200]}" for e in ex))
+            texto += fmt_estilo(ex)
     if iniciada:  # conversa já em andamento: só os exemplos do mesmo assunto, se houver
         ex = exemplos_estilo(p["pergunta"], so_parecidos=True)
         if ex:
-            texto += ("\n\n(Referência de estilo que o André aprovou para assunto parecido; siga o jeito, não o conteúdo:)\n"
-                      + "\n".join(f"- André: {e.get('pergunta','')[:300]}\n  Você: {e.get('resposta','')[:1200]}" for e in ex))
+            texto += "\n\n(Referência de estilo para este assunto:)" + fmt_estilo(ex)
     if painel and not iniciada:
         texto += f"\n\nPainel da gestão (só consulta: use APENAS se a pergunta for sobre isso; não comente o resto por conta própria):\n{painel[:20000]}"
     elif not iniciada:
