@@ -841,6 +841,7 @@ let ultimoErroPonte = "", ultimaPerguntaId = null;
 /** Reserva na nuvem (Google Gemini → ChatGPT) quando o Claude do Mac não pode responder: garante a resposta na hora.
  *  Anexos e "guarda no cérebro" continuam esperando o Claude. idPendente = pergunta deixada para o Mac: vira respondida. */
 async function reserva(corpo, idPendente) {
+  respostaDoCerebro = true; // a reserva também fala no jeito JARVIS
   if (corpo.anexos?.length || String(corpo.pergunta || "").includes("[CEREBRO] ")) return "";
   try {
     const cli = await db.supabase();
@@ -1127,7 +1128,7 @@ async function briefingConversado(txt) {
     "Seja enxuto para soar como conversa: no máximo uns 1.200 caracteres (escolha o que mais importa; o resto ele pede se quiser). Sem markdown.\n\n" + base;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
   trilhaBomDia();
-  if (r) { conv.noClaude = true; return r; }
+  if (r) { conv.noClaude = true; respostaDoCerebro = true; return r; }
   return base;
 }
 const APRESENTA = "Prazer, pessoal! Eu sou o JARVIS, o assistente pessoal do André. O nome vem do assistente do Tony Stark no Homem de Ferro, " +
@@ -1151,7 +1152,7 @@ async function cerebro(txt, extra = {}) {
     const viva = await verPonte();
     if (viva) {
       const r = await perguntarPonte(txt, corpo);
-      if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
+      if (r) { conv.noClaude = true; respostaDoCerebro = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
       if (ultimoErroPonte === "dormindo" && !chaveNuvem) {
         const rs = await reserva(corpo, ultimaPerguntaId); if (rs) return "O Mac tá cochilando, então fui pela reserva. " + rs;
         linkClaude = txt; return DORMINDO;
@@ -1435,7 +1436,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j61";
+const VER_J = "j62";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1711,6 +1712,25 @@ async function subirAnexos(lista) {
   }
   return out;
 }
+// TOM DE CONVERSA EM TUDO (pedido do André, 08/12): quando a resposta foi montada pelo próprio app (avisos, agenda, tarefas,
+// propostas, status…), o cérebro a reescreve no jeito JARVIS — parceiro, natural, com humor leve — usando SÓ aqueles dados.
+// Comandos rápidos (música, abrir telas) e tudo de segurança ficam de fora. Se o Mac não responder em 25 s, vale a resposta pronta.
+let respostaDoCerebro = false;
+const NAO_CONVERSAR = /(seguranca|codigo|senha|coacao|emergencia|intrus|tentativa|acesso indevido|contato de|biometria)/;
+async function emTomDeConversa(txt, r) {
+  if (respostaDoCerebro || typeof r !== "string" || db.getModo() !== "supabase") return r;
+  if (r.length < 90 && !/[•\n]/.test(r)) return r; // resposta curta de comando: já é rápida e direta
+  if (NAO_CONVERSAR.test(sem(txt)) || NAO_CONVERSAR.test(sem(r))) return r;
+  if (!(await verPonte())) return r;
+  const pedido = `${txt}\n\nRESPOSTA PRONTA DO JARVIS (dados já conferidos pelo app): ${r}\n\n` +
+    "Responda ao André com ESSES dados, no seu jeito de sempre: tom de conversa, parceiro, natural, com uma tirada leve se couber. " +
+    "Use só o que está acima (não invente nem traga outros assuntos), fale corrido como numa conversa (sem lista com marcadores, a não ser que sejam muitos itens), curto e direto. Sem markdown.";
+  const r2 = await Promise.race([
+    perguntarPonte(pedido, { historico: hist.slice(-6), contexto: "", profundo: false }).catch(() => null),
+    new Promise(ok => setTimeout(() => ok(null), 25000)),
+  ]);
+  return r2 || r;
+}
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim();
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
@@ -1732,7 +1752,8 @@ async function enviar(txt, op = {}) {
   const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 900);
   const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Tô cruzando as fontes aqui, André, só mais um pouquinho.", "Conferindo em mais de uma fonte pra não te passar nada errado.", "Validando as informações, já já te falo."])); }, 9000);
   const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Tô quase terminando, André.", "Finalizando aqui, só um instante.", "Já tô montando a resposta, André."])); }, 24000);
-  Promise.resolve().then(() => interpretar(txt))
+  respostaDoCerebro = false;
+  Promise.resolve().then(() => interpretar(txt)).then(r => emTomDeConversa(txt, r))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
