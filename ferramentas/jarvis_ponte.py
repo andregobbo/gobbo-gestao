@@ -16,7 +16,7 @@ Segredos não ficam aqui (repositório público): a chave do Supabase vem do Cha
 (gobbo-backup-supabase) e o login do Claude é o do próprio Claude Code (claude auth login).
 O registro (ponte.log) guarda só horários, ids e tempos, nunca o texto das perguntas.
 """
-import datetime, glob, math, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
+import datetime, glob, math, uuid, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
 
 URL = "https://uafyxzseyyevvdwnctfm.supabase.co"
 PASTA = os.path.expanduser("~/.gobbo/jarvis-ponte")
@@ -208,10 +208,38 @@ def preparar_anexos(p):
                    "olhe as imagens e páginas, e responda ao pedido dele com base no conteúdo):\n" + "\n".join(linhas))
 
 
-def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_anexos=None):
+
+# Um DIÁLOGO POR DIA no Claude (pedido do André em 08/12/2026): todas as conversas do JARVIS de um dia ficam numa
+# única conversa do Claude, "JARVIS · terça, 08/12/2026", guardada na seção "JARVIS · Conversas" do app (a rotina das
+# 5h45 arquiva lá). Cada conversa nova do app entra com um separador e a hora. Uma conversa que passa da meia-noite
+# continua na sessão em que começou. O id da sessão do dia é fixo (uuid5 da data), então nunca duplica.
+NS_JARVIS = uuid.UUID("6b1d6f2e-8a1c-4d7e-9f3a-2c5b7e9d1a40")
+DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+def sessao_do_dia(d=None):
+    d = d or datetime.date.today()
+    return str(uuid.uuid5(NS_JARVIS, "jarvis-dia-" + d.isoformat())), f"JARVIS · {DIAS_SEMANA[d.weekday()]}, {d.strftime('%d/%m/%Y')}"
+
+
+def sessao_da_conversa(cid, est):
+    """Sessão do Claude desta conversa do app: a do dia em que ela começou (conversas antigas seguem na própria)."""
+    if est.get("sessao"):
+        return est["sessao"], est.get("sessao_nome")
+    if est.get("iniciada"):  # conversa de antes da mudança: continua onde estava
+        return cid, None
+    sid, nome = sessao_do_dia()
+    est["sessao"], est["sessao_nome"] = sid, nome
+    return sid, nome
+
+def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_anexos=None, nome=None, fork=False):
     cmd = [claude_bin(), "-p", texto, "--output-format", "json", "--model", "claude-opus-5-5",
            "--strict-mcp-config", "--setting-sources", "user"]
     cmd += ["--resume", cid] if iniciada else ["--session-id", cid]
+    if nome and not iniciada:
+        cmd += ["--name", nome]
+    if fork and iniciada:  # execução em segundo plano: cópia da conversa, para não travar o diálogo do dia
+        cmd += ["--fork-session"]
     if executar:
         cmd += ["--effort", "medium", "--append-system-prompt", EXECUTAR, "--add-dir", PROJETO,
                 "--permission-mode", "acceptEdits",
@@ -229,7 +257,7 @@ def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_ane
     if not iniciada and "already in use" in (r.stderr or r.stdout or ""):
         # a conversa já tinha sido criada numa tentativa anterior (ex.: bateu no limite no meio): continua nela
         est = estado(cid); est["iniciada"] = True; gravar_estado(cid, est)
-        return rodar_claude(cid, texto, True, executar, profundo, pasta_anexos)
+        return rodar_claude(cid, texto, True, executar, profundo, pasta_anexos, nome, fork)
     try:
         out = json.loads(r.stdout)
     except Exception:
@@ -757,7 +785,12 @@ def tratar(p):
             threading.Thread(target=executar_alteracao, args=(p, cid), daemon=True).start()
             log(f"exec {p['id'][:8]} conversa {cid[:8]} iniciada")
             return
+        sid, nome_dia = sessao_da_conversa(cid, est)
+        sest = estado(sid) if sid != cid else est
         texto = montar_texto(p, est.get("iniciada"))
+        if sid != cid and sest.get("iniciada") and not est.get("iniciada"):  # conversa nova dentro do diálogo do dia
+            texto = (f"— NOVA CONVERSA NO JARVIS · {datetime.datetime.now().strftime('%H:%M')} "
+                     "(assunto novo: o que veio antes hoje é só contexto; responda a esta pergunta) —\n\n") + texto
         pasta_anexos, txt_anexos = preparar_anexos(p)
         texto += txt_anexos
         if p.get("_sextou"):
@@ -772,8 +805,11 @@ def tratar(p):
             texto += ("\n\n(REGISTRO, só para você manter a continuidade: enquanto o seu limite estava esgotado, o JARVIS respondeu estas perguntas "
                       "pela reserva (Google Gemini ou ChatGPT). Não comente, a não ser que haja um erro importante; aí corrija em uma frase no fim.)\n"
                       + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  Gemini: {x['resposta'][:700]}" for x in pend_g[-10:]))
-        resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos)
+        resp, out = rodar_claude(sid, texto, sest.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos, nome=nome_dia)
         est["iniciada"] = True
+        if sid != cid:
+            sest["iniciada"] = True; sest["nome"] = nome_dia or sest.get("nome"); sest["no_claude"] = False  # reabre atualizado no fim
+            gravar_estado(sid, sest)
         if pend_g:
             marcar_google_registradas(lista_g)
         notas = re.findall(r"^\s*CEREBRO:\s*(\{.*\})\s*$", resp, flags=re.M)
@@ -865,7 +901,8 @@ def publicar():
 def executar_alteracao(p, cid):
     t0 = time.time()
     try:
-        resp, _ = rodar_claude(cid, "Pode executar. " + p["pergunta"], True, executar=True)
+        e0 = estado(cid)
+        resp, _ = rodar_claude(e0.get("sessao") or cid, "Pode executar. " + p["pergunta"], True, executar=True, fork=bool(e0.get("sessao")))
         resp = re.sub(r"^\s*(TAREFA:.*|AGUARDANDO_OK|APRENDI:.*)\s*$", "", resp, flags=re.M).strip() or "Alteração concluída."
         publicado, motivo = publicar()
         fim = "\n\nPublicado no site; no iPhone, feche e abra o app para carregar." if publicado else f"\n\nFicou em commit local, sem publicar ({motivo}); o Claude do Mac revisa e publica."
@@ -886,13 +923,15 @@ def abrir_no_claude(p):
     """Fim da conversa no JARVIS: abre a conversa no aplicativo Claude, onde ela fica nas conversas recentes."""
     cid = p.get("conversa")
     est = estado(cid) if cid else {}
-    if not cid or not est.get("iniciada") or est.get("executando") or est.get("no_claude"):
+    sid = est.get("sessao") or cid
+    sest = estado(sid) if sid and sid != cid else est
+    if not cid or not est.get("iniciada") or est.get("executando") or sest.get("no_claude"):
         responder(p, "pronta", "ok"); return
     try:
-        # o Claude só abre no aplicativo a partir de um terminal: "script" simula um
-        subprocess.run(["script", "-q", "/dev/null", claude_bin(), "--desktop", "--resume", cid],
+        # o Claude só abre no aplicativo a partir de um terminal: "script" simula um. Abre (ou atualiza) o diálogo do dia.
+        subprocess.run(["script", "-q", "/dev/null", claude_bin(), "--desktop", "--resume", sid],
                        cwd=CONVERSAS, capture_output=True, timeout=40, stdin=subprocess.DEVNULL)
-        est["no_claude"] = True; gravar_estado(cid, est)
+        sest["no_claude"] = True; gravar_estado(sid, sest)
         responder(p, "pronta", "ok")
         log(f"fim conversa {cid[:8]} aberta no Claude")
     except Exception as e:  # noqa
