@@ -1157,7 +1157,7 @@ async function briefingConversado(txt) {
     "Entregue esse conteúdo de forma natural, interativa, dinâmica e bem-humorada, como parceiro, reagindo ao que o André disse " +
     "(se ele estiver te mostrando para alguém, cumprimente os convidados e apresente-se rapidinho antes). Use SÓ os dados abaixo, sem inventar " +
     "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Feche com a parte do Palmeiras, se houver. " +
-    "Seja enxuto para soar como conversa: no máximo uns 900 caracteres, objetivo sem ficar seco, no jeito de conversa de sempre (escolha o que mais importa; o resto ele pede se quiser). Sem markdown.\n\n" + base;
+    "Seja enxuto para soar como conversa: no máximo uns 1.200 caracteres, no jeito próximo e divertido de sempre (escolha o que mais importa; o resto ele pede se quiser). Sem markdown.\n\n" + base;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
   trilhaBomDia();
   if (r) { conv.noClaude = true; respostaDoCerebro = true; return r; }
@@ -1598,7 +1598,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j75";
+const VER_J = "j76";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1832,11 +1832,12 @@ function juntarFala(base, novo) {
     if (sem(pb.slice(-k).join(" ")) === sem(pn.slice(0, k).join(" "))) return semDobra(pb.concat(pn.slice(k)).join(" "));
   return semDobra(base + " " + novo);
 }
+const chaveFala = ws => sem(ws.join(" ")).replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
 function semDobra(t) {
-  const p = t.split(/\s+/);
+  const p = t.trim().split(/\s+/);
   for (let n = Math.floor(p.length / 2); n >= 3; n--) // trecho de 3+ palavras repetido em seguida
     for (let i = 0; i + 2 * n <= p.length; i++)
-      if (sem(p.slice(i, i + n).join(" ")) === sem(p.slice(i + n, i + 2 * n).join(" "))) return semDobra(p.slice(0, i + n).concat(p.slice(i + 2 * n)).join(" "));
+      if (chaveFala(p.slice(i, i + n)) === chaveFala(p.slice(i + n, i + 2 * n))) return semDobra(p.slice(0, i + n).concat(p.slice(i + 2 * n)).join(" "));
   return t;
 }
 function iniciarRec() {
@@ -1951,10 +1952,10 @@ async function emTomDeConversa(txt, r) {
   if (!(await verPonte())) return r;
   const pedido = `${txt}\n\nRESPOSTA PRONTA DO JARVIS (dados já conferidos pelo app): ${r}\n\n` +
     "Responda ao André com ESSES dados, no seu jeito de sempre: tom de conversa, parceiro, natural, com uma tirada leve se couber. " +
-    "Use só o que está acima (não invente nem traga outros assuntos), fale corrido como numa conversa (sem lista com marcadores), um pouco breve (2 a 4 frases), sem ficar seco, no mesmo jeito de conversa. Sem markdown.";
+    "Use só o que está acima (não invente nem traga outros assuntos), fale corrido como numa conversa (sem lista com marcadores), próximo, caloroso e engraçado, cuidando dele (1 a 4 frases). Sem markdown.";
   const r2 = await Promise.race([
     perguntarPonte(pedido, { historico: hist.slice(-6), contexto: "", profundo: false }).catch(() => null),
-    new Promise(ok => setTimeout(() => ok(null), 25000)),
+    new Promise(ok => setTimeout(() => ok(null), 12000)),
   ]);
   return r2 || r;
 }
@@ -1963,6 +1964,7 @@ async function enviar(txt, op = {}) {
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
   if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
+  if (porVoz) txt = semDobra(txt); // iPhone às vezes manda a frase dobrada
   avisarEmUso();
   if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
   $("texto").value = "";
