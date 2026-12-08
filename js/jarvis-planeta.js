@@ -191,7 +191,7 @@ export function criarPlaneta(canvas) {
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     let id = null;
     if (modo === "disco") { let melhor = 34; itens.forEach(i => { if (!i.tela) return; const d = Math.hypot(i.tela.x - x, i.tela.y - y); if (d < melhor) { melhor = d; id = i.id; } }); }
-    else id = consts.find(c => c.tela && c.tela.frente && x >= c.tela.x - 22 && x <= c.tela.x + c.tela.w + 14 && y >= c.tela.y - 34 && y <= c.tela.y + 24)?.id || null;
+    else id = itemNaOrbita(x, y, 36);
     if (id) { selC = id; arrastou = true; } // escolheu deslizando: só seleciona; o próximo toque abre
   });
   canvas.addEventListener("pointerdown", e => { if (modo !== "cerebro") return; arrasto = { x: e.clientX, y: e.clientY, g: giroC, i: incC }; arrastou = false; });
@@ -307,6 +307,49 @@ export function criarPlaneta(canvas) {
     return [W / 2 + v[0] * R * f * sx, H / 2 + v[1] * R * f, f];
   }
 
+  // ---------- modo PLANETA: os assuntos (agentes e comandos) correm devagar numa órbita; dedo em cima, tudo para ----------
+  let faseO = 0, ultT = 0;
+  const ORB = { r: 1.62, incl: -.68 };
+  function orbitaAssuntos(t, eb, frente) {
+    if (!frente) { // avança uma vez por quadro (na metade de trás, desenhada primeiro)
+      const dt = Math.min(.1, Math.max(0, t - ultT)); ultT = t;
+      if (!hover && !selC) faseO += dt * .075; // ~1 volta a cada 85 s; parado enquanto o dedo/mouse está em cima ou há um item escolhido
+    }
+    const sxo = Math.min(1, (W / 2 - 18) / (ORB.r * 1.12 * R));
+    const ponto = th => { const v = rot(rot([Math.cos(th) * ORB.r, 0, Math.sin(th) * ORB.r], 0, ORB.incl), .15, -.38); const [x, y, f] = proj(v, sxo); return { x, y, f, z: v[2] }; };
+    if (!frente) { // a linha da órbita
+      ctx.strokeStyle = rgba(cor, .22 * eb); ctx.lineWidth = 1; ctx.beginPath();
+      for (let i = 0; i <= 120; i++) { const q = ponto(i / 120 * Math.PI * 2); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
+      ctx.stroke();
+    }
+    const n = itens.length || 1;
+    itens.forEach((it, i) => { const q = ponto(faseO + i / n * Math.PI * 2); it.orb = q; });
+    const lista = itens.filter(it => it.orb && (it.orb.z >= 0) === frente).sort((a, b) => a.orb.z - b.orb.z);
+    const maisPerto = frente && hover ? lista.reduce((m, it) => (!m || Math.hypot(hover.x - it.orb.x, hover.y - it.orb.y) < Math.hypot(hover.x - m.orb.x, hover.y - m.orb.y)) ? it : m, null) : null;
+    lista.forEach(it => {
+      const { x, y, f, z } = it.orb, fixo = it.id === selC, k = frente ? lupa(x, y, fixo) : 1;
+      const st = it.nivel ? (STATUS[it.nivel] || "#6f93a8") : rgba(cor, 1);
+      const al = (frente ? .55 + .45 * z : .28) * eb;
+      ctx.globalAlpha = Math.min(1, al + (k > 1.2 ? .4 : 0));
+      ctx.fillStyle = fixo || k > 1.4 ? st : "rgba(5,12,22,.9)"; ctx.strokeStyle = st; ctx.lineWidth = 1.4;
+      if (frente && (fixo || k > 1.3)) { ctx.shadowColor = st; ctx.shadowBlur = 12; }
+      ctx.beginPath(); ctx.arc(x, y, (movel ? 4.6 : 4) * f * k, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      if (frente) {
+        const principal = fixo || it === maisPerto && k > 1.2;
+        const fs = Math.round((movel ? 10.5 : 10.5) * (principal ? Math.min(Math.max(k, 1.5), 1.9) : Math.min(k, 1.1)));
+        ctx.font = `${principal ? 600 : 400} ${fs}px ui-monospace, Menlo, monospace`;
+        const txt = it.nome.toLowerCase(), w = ctx.measureText(txt).width;
+        const tx = Math.max(4, Math.min(W - w - 4, x - w / 2)), ty = principal || itens.indexOf(it) % 2 === 0 ? y - 9 * k : y + 17 * f; // alterna em cima/embaixo para não encavalar
+        if (principal) { ctx.fillStyle = "rgba(2,6,14,.75)"; ctx.fillRect(tx - 4, ty - fs * .85, w + 8, fs * 1.3); }
+        ctx.fillStyle = principal ? "#ffffff" : rgba([207, 239, 255], .5 + .45 * z);
+        ctx.fillText(txt, tx, ty);
+        if (fixo && movel) { ctx.font = "400 10px ui-monospace, Menlo, monospace"; ctx.fillStyle = "rgba(207,239,255,.75)"; ctx.fillText("toque de novo para abrir", Math.max(4, Math.min(W - 150, x - 70)), y + 22); }
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+  const itemNaOrbita = (x, y, raio) => { let id = null, melhor = raio; itens.forEach(i => { if (!i.orb || i.orb.z < 0) return; const d = Math.hypot(i.orb.x - x, i.orb.y - 6 - y); if (d < melhor) { melhor = d; id = i.id; } }); return id; };
+
   function quadro(agora) {
     const t = (agora - t0) / 1000;
     boot = Math.min(1, boot + .012);
@@ -369,7 +412,7 @@ export function criarPlaneta(canvas) {
       ctx.globalAlpha = 1;
       o.c.tela = { x, y, w: ctx.measureText(o.c.nome).width * Math.min(k, 1.9) + 24, frente };
     };
-    cs.filter(o => o.z < 0).forEach(o => desenharConst(o, false));
+    orbitaAssuntos(t, eb, false);
 
     // anéis (metade de trás)
     const anel = (a, lado) => {
@@ -403,22 +446,7 @@ export function criarPlaneta(canvas) {
     ctx.beginPath(); ctx.arc(W / 2, H / 2, R * (1.04 + amp * .06), 0, 7); ctx.stroke();
 
     aneis.forEach(a => anel(a, true));
-    // órbitas de cometa (linha fina + ponto brilhante viajando)
-    [[1.62, .95, .5, .9], [1.9, -.55, -.32, 1.7]].forEach(([r, incl, vel, fase]) => {
-      ctx.strokeStyle = rgba(cor, .28 * eb); ctx.lineWidth = 1; ctx.beginPath();
-      for (let i = 0; i <= 90; i++) {
-        const th = (i / 90) * Math.PI * 2;
-        const [x, y] = proj(rot(rot([Math.cos(th) * r, 0, Math.sin(th) * r], 0, incl), .4, inc));
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-      const th = t * vel + fase;
-      const [x, y, f] = proj(rot(rot([Math.cos(th) * r, 0, Math.sin(th) * r], 0, incl), .4, inc));
-      const gc = ctx.createRadialGradient(x, y, 0, x, y, 9 * f);
-      gc.addColorStop(0, rgba([255, 255, 255], .95 * eb)); gc.addColorStop(.3, rgba(cor, .6 * eb)); gc.addColorStop(1, rgba(cor, 0));
-      ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(x, y, 9 * f, 0, 6.3); ctx.fill();
-    });
-    cs.filter(o => o.z >= 0).forEach(o => desenharConst(o, true));
+    orbitaAssuntos(t, eb, true);
     requestAnimationFrame(quadro);
   }
   requestAnimationFrame(quadro);
@@ -443,6 +471,7 @@ export function criarPlaneta(canvas) {
         grafo.nos.forEach(n => { const q = telaC[n.id]; if (!q) return; const d = Math.hypot(q[0] - x, q[1] - y) - (q[3] > 0 ? 2 : 0); if (d < melhor) { melhor = d; id = n.id; } });
         return id ? "no:" + id : null;
       }
+      return itemNaOrbita(x, y, movel ? 30 : 18);
       const m = movel ? 14 : 0; // dedo: área de toque maior
       const hits = consts.filter(c => c.tela && x >= c.tela.x - 8 - m && x <= c.tela.x + c.tela.w + m && y >= c.tela.y - 20 - m && y <= c.tela.y + 10 + m);
       hits.sort((a, b) => (b.tela.frente ? 1 : 0) - (a.tela.frente ? 1 : 0));
