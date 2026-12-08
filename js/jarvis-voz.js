@@ -10,7 +10,7 @@ let ativa = localStorage.getItem("jarvis_voz_servidor") !== "0";
 let audio = null, desbloqueado = false, geracao = 0, atual = Promise.resolve(), tocando = false;
 let soltar = null; // encerra a espera da frase que estava tocando quando a fala é interrompida
 const memo = new Map();
-const CACHE = "jarvis-voz-v1";
+const CACHE = "jarvis-voz-v2"; // v2 (08/12): nova pronúncia do nome; o áudio antigo é descartado
 
 /** WAV de 0,1 s de silêncio (gerado aqui, sem arquivo). */
 function silencio() {
@@ -24,6 +24,7 @@ function silencio() {
 let urlSilencio = null;
 
 /** Chamar dentro de um toque/clique do André. */
+try { caches.delete("jarvis-voz-v1"); } catch { /* */ }
 export function desbloquear() {
   if (desbloqueado) return;
   try {

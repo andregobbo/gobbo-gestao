@@ -45,8 +45,11 @@ Deno.serve(async (req) => {
   if (acao === "status") return json({ chave: !!(az.chave || chave), voz: !!((az.chave && az.voz) || voz), azure: !!az.chave, azureVoz: az.voz ? az.voz.replace(/^pt-BR-|Neural$/g, "") : "", azureVozId: az.voz });
 
   // ---------------- Azure ----------------
+  // Pronúncia do nome (08/12): "JARVIS" / "J.A.R.V.I.S." em maiúsculas a voz soletrava. O certo é como no filme, em inglês:
+  // "DJÁR-vis" (/ˈdʒɑːrvɪs/, J de "Djavan", força na 1ª sílaba). Escrito "Djárvis" a voz brasileira fala exatamente assim.
+  const pronuncia = (t: string) => t.replace(/\bJ\.A\.R\.V\.I\.S\.(?=\s+[a-zà-ú])/g, "Djárvis").replace(/\bj\.?\s?a\.?\s?r\.?\s?v\.?\s?i\.?\s?s\b/gi, "Djárvis");
   const ssml = (nome: string, texto: string) => {
-    const esc = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const esc = pronuncia(texto).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR"><voice name="${nome}">` +
       `<prosody rate="+6%" pitch="-2%">${esc}</prosody></voice></speak>`;
   };
