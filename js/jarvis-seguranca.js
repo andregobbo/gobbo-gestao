@@ -1,4 +1,5 @@
 // J.A.R.V.I.S. · segurança pessoal do André.
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 // 1) Código de coação (silencioso): uma frase que só o André sabe. Dita no meio de qualquer pedido, o JARVIS
 //    responde normalmente, mas entra em "modo fachada" (não mostra dados reais, não executa nada) e grava o alerta
 //    com a localização, que se repete a cada 2 min. Sai só com o código de liberação.
@@ -95,9 +96,9 @@ export async function emergencia(detalhe) {
   const cs = contatos();
   el.querySelector(".em-sub").textContent = c ? `Localização registrada (precisão de ${Math.round(c.accuracy)} m).` : "Sem localização (permita o acesso à localização).";
   el.querySelector(".em-acoes").innerHTML = `<a class="em-btn forte" href="tel:190">Ligar 190 · Polícia</a>`
-    + (cs.length > 1 ? `<a class="em-btn forte" href="${sms(cs.map(x => encodeURIComponent(x.tel)).join(","))}">SMS para todos (${cs.map(x => x.nome.split(" ")[0]).join(" e ")})</a>` : "")
-    + cs.map(x => `<a class="em-btn" href="https://wa.me/${x.tel.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp · ${x.nome}</a>`
-      + `<a class="em-btn" href="${sms(encodeURIComponent(x.tel))}">SMS · ${x.nome}</a><a class="em-btn" href="tel:${encodeURIComponent(x.tel)}">Ligar · ${x.nome}</a>`).join("")
+    + (cs.length > 1 ? `<a class="em-btn forte" href="${sms(cs.map(x => encodeURIComponent(x.tel)).join(","))}">SMS para todos (${cs.map(x => esc(x.nome.split(" ")[0])).join(" e ")})</a>` : "")
+    + cs.map(x => `<a class="em-btn" href="https://wa.me/${x.tel.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp · ${esc(x.nome)}</a>`
+      + `<a class="em-btn" href="${sms(encodeURIComponent(x.tel))}">SMS · ${esc(x.nome)}</a><a class="em-btn" href="tel:${encodeURIComponent(x.tel)}">Ligar · ${esc(x.nome)}</a>`).join("")
     + (cs.length ? "" : `<div class="em-sub">Nenhum contato de emergência cadastrado. Diga “Jarvis, contato de emergência”.</div>`);
 }
 

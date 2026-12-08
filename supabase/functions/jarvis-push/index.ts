@@ -27,7 +27,7 @@ Deno.serve(async (req) => {
 
   // chamada do banco (gatilho do aviso novo)
   if (corpo.aviso_id) {
-    if (req.headers.get("x-jarvis-token") !== cfg.token) return json({ erro: "sem permissão" }, 403);
+    if (!cfg?.token || cfg.token.length < 32 || req.headers.get("x-jarvis-token") !== cfg.token) return json({ erro: "sem permissão" }, 403);
     const { data: av } = await adm.from("jarvis_avisos").select("*").eq("id", corpo.aviso_id).single();
     if (!av) return json({ erro: "aviso não encontrado" }, 404);
     webpush.setVapidDetails("https://andregobbo.github.io/gobbo-gestao/", cfg.vapid_publica, cfg.vapid_privada);

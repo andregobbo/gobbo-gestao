@@ -53,7 +53,7 @@ const inteiro = (v: unknown) => { const xs = linhas(v).map((x) => parseFloat(x.r
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ erro: "use POST" }, 405);
   const token = req.headers.get("x-jarvis-saude") || "";
-  const teste = token === "COLE_AQUI_O_TOKEN_DO_JARVIS"; // modo teste do Atalho recém-importado: só mostra o que leu, não grava nada
+  const teste = false; // modo teste sem token desligado em 08/12 (a integração do Apple Saúde ficou para depois)
   if (!teste && token.length < 30) return json({ erro: "sem token" }, 401);
   const adm = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: seg } = await adm.from("jarvis_segredos").select("valor").eq("nome", "saude_token_hash").maybeSingle();
