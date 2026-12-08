@@ -398,3 +398,8 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
 
 /* tela limpa (09/12): a caixa de conversa só aparece durante a conversa; encerrou, some e fica o 💬 no topo */
 html:not(.conversando) .conversa-card { display: none; }
+
+/* 🔊 ouvir a resposta (09/12) */
+.msg.j { position: relative; padding-right: 30px; }
+.ouvir-msg { position: absolute; top: 4px; right: 4px; background: none; border: 1px solid var(--borda); border-radius: 6px; font-size: 12px; line-height: 1; padding: 3px 4px; cursor: pointer; opacity: .75; }
+.ouvir-msg:hover { opacity: 1; }

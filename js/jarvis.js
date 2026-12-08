@@ -391,6 +391,8 @@ function msg(texto, quem, voz = false) {
   $("conversa").querySelector(".msg.sis")?.remove();
   $("conversa").querySelector(".msg.ao-vivo")?.remove();
   const el = document.createElement("div"); el.className = "msg " + quem + (voz ? " voz" : ""); el.textContent = (voz && quem === "u" ? "🎙 " : "") + texto;
+  if (quem === "j" && texto.trim()) { const b = document.createElement("button"); b.type = "button"; b.className = "ouvir-msg"; b.title = "Ouvir esta resposta"; b.textContent = "🔊";
+    b.onclick = e => { e.stopPropagation(); ouvirResposta(texto); }; el.appendChild(b); }
   $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
   if (quem === "j" && painelPendente) { desenharPainel(painelPendente); painelPendente = null; }
   conv.msgs.push({ quem, texto, voz: !!voz, em: new Date().toISOString() }); conv.ultima = Date.now();
@@ -1556,7 +1558,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j65";
+const VER_J = "j66";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1589,7 +1591,19 @@ function trilhaBomDia() {
     } else { clearTimeout(soltaTimer); trilhaReserva(1800); }
   }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); trilhaReserva(0); } });
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && esperarVolta) { sessaoAudio("playback"); soltarFala(900); } });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && esperarVolta) { sessaoAudio("playback"); soltarFala(900); return; }
+  // saiu no meio da fala (ligação, outro app): para agora e repete a resposta inteira quando ele voltar (09/12)
+  if (document.hidden && !prenderFala && (voz.falando() || ("speechSynthesis" in window && speechSynthesis.speaking)) && ultimaFala) {
+    const t = ultimaFala; falaId++; voz.parar(); if ("speechSynthesis" in window) speechSynthesis.cancel();
+    falaPresa = t; esperarVolta = true; estado("pronto");
+  }
+});
+/** 🔊 em cada resposta: o André toca e o JARVIS fala aquela resposta (mesmo com o som desligado). */
+function ouvirResposta(texto) {
+  calar(); const v = vozLigada; vozLigada = true; liberarVoz?.();
+  const ok = falar(texto); vozLigada = v; if (!ok) legenda("Não consegui falar agora, André.");
+}
 // Voz: a 1ª frase sai sozinha (começa a falar rápido); o resto vai em blocos de até ~260 caracteres. Menos pedidos ao
 // servidor = sem fila no limite da Azure (20 por minuto na camada gratuita) e fala mais contínua, sem pausas entre frases.
 function blocosVoz(fs) {
@@ -1600,8 +1614,11 @@ function blocosVoz(fs) {
   return out;
 }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
+let ultimaFala = "";
 function falar(texto) {
   if (!vozLigada) return false;
+  if (document.hidden) { falaPresa = texto; esperarVolta = true; legenda(frases(texto)[0] || ""); estado("pronto"); return true; } // telefone tocou / saiu do app: fala quando voltar
+  ultimaFala = texto;
   if (prenderFala) { falaPresa = texto; legenda(frases(texto)[0] || ""); return true; } // a música do bom dia entra primeiro
   if (sextou() && trilha.ligada()) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; } // sextou: trilha em todas as respostas
   if (!voz.ligada()) return falarAparelho(texto);
