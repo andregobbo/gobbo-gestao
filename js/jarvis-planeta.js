@@ -60,7 +60,8 @@ export function criarPlaneta(canvas) {
   }
 
   // ---------- modo DISCO (disco de acreção em volta de um buraco negro; habilidades num arco) ----------
-  let modo = localStorage.getItem("jarvis_modo") || "planeta";
+  let modo = localStorage.getItem("jarvis_modo") || "cerebro";
+  if (!localStorage.getItem("jarvis_modo_cerebro")) { modo = "cerebro"; localStorage.setItem("jarvis_modo_cerebro", "1"); localStorage.setItem("jarvis_modo", modo); }
   const NR = movel ? 55 : 90;
   const disco = [];
   for (let k = 0; k < NR; k++) {
@@ -137,6 +138,130 @@ export function criarPlaneta(canvas) {
     });
   }
 
+  // ---------- modo CÉREBRO (rede de tudo o que o JARVIS sabe e faz; passe o mouse para ver as ligações) ----------
+  let grafo = { nos: [], ligas: [] }, telaC = {}, posNo = {}, vizinhos = {}, giroC = 0, incC = -.25, zoomC = 1, selC = null, focoC = null;
+  let arrasto = null, arrastou = false;
+  const dica = document.createElement("div"); dica.className = "cerebro-dica"; dica.hidden = true;
+  canvas.parentElement?.appendChild(dica);
+  // nuvem de fundo com forma de cérebro (dois hemisférios)
+  const nuvem = Array.from({ length: movel ? 420 : 800 }, () => {
+    const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+    const lado = Math.cos(th) * r >= 0 ? 1 : -1;
+    const k = .92 + Math.random() * .1;
+    return [(Math.cos(th) * r * 1.22 + lado * .06) * k, (u * .86 + .05 * Math.sin(th * 5)) * k, Math.sin(th) * r * 1.02 * k];
+  });
+  function hash(str) { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; }
+  function montarGrafo(g) {
+    grafo = g; posNo = {}; vizinhos = {};
+    g.ligas.forEach(([a, b]) => { (vizinhos[a] ||= new Set()).add(b); (vizinhos[b] ||= new Set()).add(a); });
+    const hubs = g.nos.filter(n => n.hub);
+    hubs.forEach((h, i) => { // hubs: casca interna, espalhados pela esfera
+      const y = hubs.length > 1 ? 1 - (i / (hubs.length - 1)) * 2 : 0, r = Math.sqrt(1 - y * y), th = i * 2.39996;
+      posNo[h.id] = [Math.cos(th) * r * .7, y * .58, Math.sin(th) * r * .6];
+    });
+    g.nos.filter(n => !n.hub && !n.centro).forEach(n => {
+      const h = posNo[n.pai] || [0, 0, 0], L = Math.hypot(...h) || 1;
+      const a = hash(n.id) * Math.PI * 2, b = (hash(n.id + "b") - .5) * 1.4;
+      const d = [h[0] / L + Math.cos(a) * .8 * Math.cos(b), h[1] / L + Math.sin(b) * .8, h[2] / L + Math.sin(a) * .8 * Math.cos(b)];
+      const M = Math.hypot(...d) || 1, raio = .95 + hash(n.id + "r") * .28;
+      posNo[n.id] = [d[0] / M * raio * 1.2, d[1] / M * raio * .82, d[2] / M * raio];
+    });
+    g.nos.filter(n => n.centro).forEach(n => { posNo[n.id] = [0, 0, 0]; });
+    if (selC && !posNo[selC]) selC = null;
+  }
+  canvas.addEventListener("pointerdown", e => { if (modo !== "cerebro") return; arrasto = { x: e.clientX, y: e.clientY, g: giroC, i: incC }; arrastou = false; });
+  window.addEventListener("pointermove", e => {
+    if (!arrasto) return;
+    const dx = e.clientX - arrasto.x, dy = e.clientY - arrasto.y;
+    if (Math.hypot(dx, dy) > 6) arrastou = true;
+    if (arrastou) { giroC = arrasto.g + dx * .008; incC = Math.max(-1.2, Math.min(1.2, arrasto.i + dy * .006)); }
+  });
+  window.addEventListener("pointerup", () => { arrasto = null; setTimeout(() => { arrastou = false; }, 0); });
+  canvas.addEventListener("wheel", e => { if (modo !== "cerebro") return; e.preventDefault(); zoomC = Math.max(.6, Math.min(2.2, zoomC * (e.deltaY < 0 ? 1.08 : .93))); }, { passive: false });
+  canvas.addEventListener("pointerleave", () => { if (modo === "cerebro" && !selC) dica.hidden = true; });
+
+  function desenharCerebro(t, eb) {
+    if (!arrasto && !focoC && !selC) giroC += .0016;
+    const Rc = R * 1.18 * zoomC * (eb < 1 ? lerp(1.8, 1, eb) : 1);
+    const pr = v => { const r = rot(v, giroC, incC); const f = 3.4 / (3.4 - r[2] * .5); return [W / 2 + r[0] * Rc * f, H / 2 + r[1] * Rc * f, f, r[2]]; };
+    // halo
+    const g = ctx.createRadialGradient(W / 2, H / 2, Rc * .1, W / 2, H / 2, Rc * 1.7);
+    g.addColorStop(0, rgba(cor, .16 + amp * .2)); g.addColorStop(1, rgba(cor, 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // nuvem do cérebro
+    for (let i = 0; i < nuvem.length; i++) {
+      const q = nuvem[i], ond = 1 + amp * .05 * Math.sin(i + t * 6);
+      const [x, y, f, z] = pr([q[0] * ond, q[1] * ond, q[2] * ond]);
+      ctx.fillStyle = rgba(cor, (.12 + .3 * (.5 + .5 * z)) * (focoC ? .6 : 1) * eb);
+      ctx.fillRect(x, y, 1.1 * f, 1.1 * f);
+    }
+    // nós na tela
+    const tela = {}; telaC = tela;
+    grafo.nos.forEach(n => { const p = posNo[n.id]; if (p) tela[n.id] = pr(p); });
+    // foco: hover do mouse (ou item selecionado no toque)
+    let perto = null;
+    if (hover && !arrasto) {
+      let melhor = 16;
+      grafo.nos.forEach(n => { const q = tela[n.id]; if (!q) return; const d = Math.hypot(q[0] - hover.x, q[1] - hover.y) - (q[3] > 0 ? 2 : 0); if (d < melhor) { melhor = d; perto = n.id; } });
+    }
+    focoC = perto || selC;
+    const viz = focoC ? vizinhos[focoC] || new Set() : null;
+    const ativo = id => !focoC || id === focoC || viz.has(id);
+    // ligações (impulsos viajando)
+    grafo.ligas.forEach(([a, b], k) => {
+      const A = tela[a], B = tela[b]; if (!A || !B) return;
+      const acesa = focoC && (a === focoC || b === focoC);
+      const prof = .35 + .65 * (.5 + .5 * (A[3] + B[3]) / 2);
+      ctx.strokeStyle = rgba(acesa ? [255, 255, 255] : cor, (acesa ? .85 : focoC ? .05 : .2 * prof) * eb);
+      ctx.lineWidth = acesa ? 1.4 : .8;
+      ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+      if (!focoC || acesa) { // sinapse
+        const u = (t * (acesa ? .9 : .35) + hash(a + b)) % 1;
+        ctx.fillStyle = rgba(acesa ? [255, 255, 255] : cor, (acesa ? .95 : .55 * prof) * eb);
+        ctx.beginPath(); ctx.arc(lerp(A[0], B[0], u), lerp(A[1], B[1], u), acesa ? 2 : 1.3, 0, 6.3); ctx.fill();
+      }
+    });
+    // nós (de trás para frente)
+    const ordem = grafo.nos.filter(n => tela[n.id]).sort((a, b) => tela[a.id][3] - tela[b.id][3]);
+    ordem.forEach(n => {
+      const [x, y, f, z] = tela[n.id], on = ativo(n.id), foco = n.id === focoC;
+      const st = n.nivel ? (STATUS[n.nivel] || "#6f93a8") : null;
+      const base = n.centro ? [255, 238, 196] : n.hub ? [lerp(cor[0], 255, .35), lerp(cor[1], 255, .35), lerp(cor[2], 255, .35)] : cor;
+      const al = (on ? .55 + .45 * (.5 + .5 * z) : .12) * eb;
+      const r = (n.centro ? 7 : n.hub ? 4.8 : 2.6) * f * (foco ? 1.6 : 1) * (n.centro ? 1 + amp * .4 : 1);
+      if (foco || n.centro || (n.hub && !focoC)) { ctx.shadowColor = st || rgba(base, 1); ctx.shadowBlur = foco ? 18 : 10; }
+      ctx.fillStyle = st && on ? st : rgba(base, al);
+      ctx.globalAlpha = st ? Math.max(al, on ? .8 : .15) : 1;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill(); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      // rótulos: centro e hubs sempre; folhas quando ligadas ao foco (ou na frente, no computador)
+      const mostra = n.centro || n.hub || foco || (focoC && on) || (!movel && !focoC && z > .55 && zoomC > 1.15);
+      if (mostra) {
+        ctx.font = `${n.hub || n.centro || foco ? 600 : 400} ${n.centro ? 12 : n.hub ? (movel ? 10 : 11) : (movel ? 9 : 10)}px ui-monospace, Menlo, monospace`;
+        ctx.fillStyle = foco ? "#ffffff" : rgba([207, 239, 255], on ? (n.hub || n.centro ? .95 : .8) : .25);
+        const txt = n.hub || n.centro ? n.nome.toUpperCase() : n.nome;
+        ctx.fillText(txt.length > 28 ? txt.slice(0, 27) + "…" : txt, x + r + 5, y + 4);
+      }
+    });
+    // cartão do item em foco
+    const nf = focoC && grafo.nos.find(n => n.id === focoC);
+    if (nf && tela[nf.id]) {
+      const [x, y] = tela[nf.id];
+      if (dica.dataset.id !== nf.id) {
+        dica.dataset.id = nf.id;
+        const ligados = [...(vizinhos[nf.id] || [])].map(id => grafo.nos.find(n => n.id === id)?.nome).filter(Boolean);
+        dica.innerHTML = `<small>${esc(nf.grupo || "")}</small><b>${esc(nf.nome)}</b>` +
+          (nf.info ? `<p>${esc(nf.info)}</p>` : "") +
+          (ligados.length ? `<em>ligado a: ${esc(ligados.slice(0, 8).join(" · "))}${ligados.length > 8 ? ` +${ligados.length - 8}` : ""}</em>` : "") +
+          (nf.acao ? `<i>${movel ? "toque de novo" : "clique"}: ${esc(nf.acao)}</i>` : "");
+      }
+      dica.hidden = false;
+      const bw = dica.offsetWidth || 220, bh = dica.offsetHeight || 80;
+      dica.style.left = Math.max(6, Math.min(W - bw - 6, x + 16)) + "px";
+      dica.style.top = Math.max(6, Math.min(H - bh - 6, y - bh / 2)) + "px";
+    } else if (!dica.hidden) { dica.hidden = true; dica.dataset.id = ""; }
+  }
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
   let estado = "pronto", cor = [...CORES.pronto], amp = 0, alvoAmp = 0, nivelMic = 0, t0 = performance.now(), boot = 0;
   let giro = 0, giroVel = .12;
 
@@ -180,6 +305,8 @@ export function criarPlaneta(canvas) {
       ctx.fillRect(e.x * W, e.y * H, e.s, e.s);
     });
     if (modo === "disco") { desenharDisco(t, eb); requestAnimationFrame(quadro); return; }
+    if (modo === "cerebro") { desenharCerebro(t, eb); requestAnimationFrame(quadro); return; }
+    if (!dica.hidden) dica.hidden = true;
     // brilho atmosférico
     const g = ctx.createRadialGradient(W / 2, H / 2, R * .2, W / 2, H / 2, R * (1.9 + amp * .5));
     g.addColorStop(0, rgba(cor, .22 + amp * .25)); g.addColorStop(.45, rgba(cor, .07 + amp * .08)); g.addColorStop(1, rgba(cor, 0));
@@ -272,13 +399,22 @@ export function criarPlaneta(canvas) {
     setEstado(e) { estado = e; },
     setAgentes: montarConstelacoes,
     setHabilidades(l) { const ant = Object.fromEntries(itens.map(i => [i.id, i])); itens = l.map(i => Object.assign(ant[i.id] || {}, i)); },
-    setModo(m) { modo = m; localStorage.setItem("jarvis_modo", m); boot = Math.min(boot, .4); },
+    setModo(m) { modo = m; localStorage.setItem("jarvis_modo", m); boot = Math.min(boot, .4); selC = null; },
+    setGrafo: montarGrafo,
+    arrastou: () => arrastou,
+    selecionado: () => selC,
+    selecionar(id) { selC = id; dica.dataset.id = ""; },
     getModo() { return modo; },
     pulso(f = 1) { alvoAmp = Math.min(1.2, alvoAmp + .5 * f); },
     setMic(v) { nivelMic = v; },
     // devolve o agente tocado (ou null)
     agenteEm(x, y) {
       if (modo === "disco") return itens.find(i => i.tela && Math.hypot(i.tela.x - x, i.tela.y - y) < 14)?.id || null;
+      if (modo === "cerebro") {
+        let id = null, melhor = movel ? 26 : 16;
+        grafo.nos.forEach(n => { const q = telaC[n.id]; if (!q) return; const d = Math.hypot(q[0] - x, q[1] - y) - (q[3] > 0 ? 2 : 0); if (d < melhor) { melhor = d; id = n.id; } });
+        return id ? "no:" + id : null;
+      }
       const hits = consts.filter(c => c.tela && x >= c.tela.x - 8 && x <= c.tela.x + c.tela.w && y >= c.tela.y - 20 && y <= c.tela.y + 10);
       hits.sort((a, b) => (b.tela.frente ? 1 : 0) - (a.tela.frente ? 1 : 0));
       return hits[0]?.id || null;

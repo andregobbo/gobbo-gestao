@@ -166,6 +166,7 @@ function desenhar() {
   desenharCalendario();
   desenharObjetivos();
   planeta.setHabilidades(habilidades());
+  atualizarCerebro();
   const nf = pendentesFila().length; $("abaFila").textContent = nf ? `(${nf})` : "";
   subEstado();
 }
@@ -230,6 +231,71 @@ function desenharObjetivos() {
 const COMANDOS = ["Nova conversa", "Histórico de conversas", "Bom dia", "Checkup", "Notícias", "Clima", "Alertas", "Fila", "O que você aprendeu?", "Motoristas"];
 function habilidades() {
   return [...agentes().map(a => ({ id: a.id, nome: a.nome, nivel: a.nivel })), ...COMANDOS.map(c => ({ id: "cmd:" + c, nome: c.replace("?", "") }))];
+}
+
+// ---------------- cérebro: rede de tudo o que o JARVIS sabe e faz (pedido do André, 08/12) ----------------
+// Passar o mouse mostra o item e tudo ligado a ele; clicar executa (só age quando o André clica ou fala).
+const acoesNo = {};
+function grafoCerebro() {
+  const nos = [{ id: "jarvis", nome: "JARVIS", centro: true, grupo: "núcleo", info: "Seu assistente. Passe o mouse para explorar; arraste para girar; role para aproximar.", acao: "falar comigo" }];
+  const ligas = [];
+  for (const k in acoesNo) delete acoesNo[k];
+  acoesNo.jarvis = () => ouvir();
+  const hub = (id, nome, info) => { nos.push({ id, nome, hub: true, grupo: "área", info }); ligas.push(["jarvis", id]); };
+  const folha = (pai, id, nome, o = {}) => { nos.push({ id, nome, pai, grupo: o.grupo, info: o.info, nivel: o.nivel, acao: o.acao }); ligas.push([pai, id]); if (o.fn) acoesNo[id] = o.fn; };
+  const pedir = t => () => enviar(t);
+  // gestão da Gobbo: áreas com status
+  hub("h:gestao", "Gestão Gobbo", "Áreas acompanhadas pelos agentes, com a situação de cada uma.");
+  const ags = agentes();
+  ags.forEach(a => folha("h:gestao", "ag:" + a.id, a.nome, { grupo: "área da gestão", info: a.st, nivel: a.nivel, acao: "ver o status",
+    fn: () => { if (trava.emIntruso()) return; if (seg.emCoacao()) return responder(fachada("status")); trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); } }));
+  // equipe de agentes (conversa direta)
+  if (equipe.length) {
+    hub("h:equipe", "Equipe", "Especialistas que fazem a rotina de cada área e se reúnem todo dia.");
+    equipe.forEach(a => folha("h:equipe", "eq:" + a.id, a.nome, { grupo: "agente", info: a.cargo, acao: "conversar direto com " + a.nome,
+      fn: () => { definirAgente(a); msg(`Conversa direta com ${a.nome}, ${a.cargo}. Pode perguntar, André. Pra voltar, diga "volta pro Jarvis".`, "j"); } }));
+  }
+  // rotina do dia
+  hub("h:dia", "Seu dia", "Bom dia, briefing, agenda, e-mails, clima e notícias.");
+  [["Bom dia", "bom dia completo, com a música"], ["Briefing do dia", "o resumo preparado às 5h"], ["Agenda", "seus compromissos"], ["E-mails", "os importantes do Outlook"],
+   ["Clima", "tempo agora e previsão"], ["Notícias", "as do dia"], ["Dólar", "cotação agora"], ["Palmeiras", "próximo jogo e notícia do clube"]]
+    .forEach(([n, i]) => folha("h:dia", "dia:" + n, n, { grupo: "seu dia", info: i, acao: "pedir " + n.toLowerCase(), fn: pedir(n === "Briefing do dia" ? "briefing do dia" : n === "Palmeiras" ? "como está o Palmeiras?" : n === "Dólar" ? "cotação do dólar" : n) }));
+  // música
+  hub("h:musica", "Música", "Spotify da sua conta: é só pedir.");
+  [["Solta o som", "suas curtidas"], ["Back in Black", "AC/DC, a do bom dia"], ["Pausa", "para a música"], ["Próxima", "pula a faixa"], ["Que música é essa?", "o que está tocando"]]
+    .forEach(([n, i]) => folha("h:musica", "mu:" + n, n, { grupo: "música", info: i, acao: n.toLowerCase(), fn: pedir(n === "Back in Black" ? "toca Back in Black do AC/DC" : n) }));
+  // memória (o que ele aprendeu) — ligada às áreas citadas
+  const mem = memoria().slice(-14);
+  if (mem.length) {
+    hub("h:memoria", "Memória", `${memoria().length} lembrança(s) que você me ensinou.`);
+    mem.forEach((m, i) => {
+      const id = "mem:" + i, txt = String(m.texto || "");
+      folha("h:memoria", id, txt.length > 34 ? txt.slice(0, 33) + "…" : txt, { grupo: `lembrança · ${m.em || ""}`, info: txt, acao: "ver inteira", fn: () => msg(txt, "j") });
+      const w = sem(txt);
+      ags.forEach(a => { if (sem(a.nome).split(/\s+/).some(p => p.length > 3 && w.includes(p))) ligas.push([id, "ag:" + a.id]); });
+    });
+  }
+  // fila de tarefas do Claude
+  const fila = pendentesFila();
+  hub("h:fila", "Tarefas", fila.length ? `${fila.length} na fila do Claude.` : "Fila vazia.");
+  fila.slice(0, 10).forEach((x, i) => folha("h:fila", "fila:" + i, String(x.texto || "").slice(0, 34), { grupo: `tarefa · ${x.status === "nova" ? "aguardando" : "em andamento"}`, info: x.texto, acao: "ver a fila", fn: pedir("minhas tarefas") }));
+  folha("h:fila", "fila:nova", "Nova tarefa", { grupo: "tarefa", info: "Diga: “Jarvis, tarefa: …”", acao: "ditar uma tarefa", fn: () => ouvir() });
+  // comandos e sistema
+  hub("h:sistema", "Sistema", "Checkup, alertas, avisos, conversas e segurança.");
+  [["Checkup", "varredura de todas as áreas"], ["Alertas", "o que pede atenção"], ["Meus avisos", "avisos guardados"], ["Nova conversa", "começa do zero"],
+   ["Histórico de conversas", "onde ficam as conversas"], ["O que você aprendeu?", "tudo da memória"], ["Status do sistema", "rotinas, Mac e backup"]]
+    .forEach(([n, i]) => folha("h:sistema", "sis:" + n, n.replace("?", ""), { grupo: "sistema", info: i, acao: n.toLowerCase().replace("?", ""), fn: pedir(n) }));
+  // ligações entre assuntos
+  ligas.push(["dia:Bom dia", "mu:Back in Black"], ["dia:Bom dia", "dia:Clima"], ["dia:Bom dia", "dia:Notícias"], ["dia:Bom dia", "dia:Palmeiras"], ["dia:Briefing do dia", "dia:Agenda"],
+    ["dia:Briefing do dia", "dia:E-mails"], ["sis:Alertas", "h:gestao"], ["sis:Checkup", "h:gestao"], ["sis:O que você aprendeu?", "h:memoria"], ["sis:Meus avisos", "h:fila"]);
+  if (equipe.length) ligas.push(["h:equipe", "h:gestao"]);
+  const ids = new Set(nos.map(n => n.id));
+  return { nos, ligas: ligas.filter(([a, b]) => ids.has(a) && ids.has(b)) };
+}
+let grafoAss = "";
+function atualizarCerebro() {
+  const g = grafoCerebro(), ass = JSON.stringify(g.nos.map(n => [n.id, n.info, n.nivel]));
+  if (ass !== grafoAss) { grafoAss = ass; planeta.setGrafo(g); }
 }
 
 let perguntasHoje = 0;
@@ -1368,7 +1434,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j56";
+const VER_J = "j57";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1721,6 +1787,14 @@ async function iniciar() {
   $("planeta").onclick = e => {
     const r = $("planeta").getBoundingClientRect();
     const id = planeta.agenteEm(e.clientX - r.left, e.clientY - r.top);
+    if (planeta.arrastou()) return; // estava girando o cérebro
+    if (id && id.startsWith("no:")) {
+      const n = id.slice(3);
+      if (e.pointerType === "touch" && planeta.selecionado() !== n) return planeta.selecionar(n); // iPhone: 1º toque mostra, 2º executa
+      planeta.selecionar(null);
+      return acoesNo[n] ? acoesNo[n]() : null;
+    }
+    if (planeta.getModo() === "cerebro" && planeta.selecionado()) return planeta.selecionar(null); // toque fora fecha o cartão
     if (id && id.startsWith("cmd:")) return enviar(id.slice(4));
     const a = id && agentes().find(x => x.id === id);
     if (a) { if (trava.emIntruso()) return; if (seg.emCoacao()) return responder(fachada("status")); trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); }
@@ -1796,6 +1870,7 @@ async function iniciar() {
   carregarClima(false).catch(() => {});
   voz.verificar().then(() => voz.preparar(frasesFixas())).catch(() => {});
   carregarEquipe().then(() => {
+    atualizarCerebro();
     const q = new URLSearchParams(location.search).get("agente");
     const a = q && equipe.find(x => x.id === q);
     if (a) { definirAgente(a); msg(`Conversa direta com ${a.nome}, ${a.cargo}. Pode perguntar, André. Pra voltar, diga "volta pro Jarvis".`, "j"); }
