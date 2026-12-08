@@ -1436,7 +1436,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j62";
+const VER_J = "j63";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1617,8 +1617,11 @@ function ouvir(op = {}) {
   if (recBase) $("texto").value = recBase;
   iniciarRec();
 }
+// Um "ouvido" só para a sessão inteira (08/12): criar um reconhecimento novo a cada toque (e a cada pausa da fala) fazia
+// o iPhone pedir a permissão do microfone de novo. Reaproveitando o mesmo, ele pede no máximo uma vez por abertura do app.
+let recUnico = null;
 function iniciarRec() {
-  rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+  rec = recUnico = recUnico || new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
   rec.onstart = () => { if (!ouvindo) { ouvindo = true; estado("ouvindo"); ligarMedidor(); } armarSilencio(); };
   rec.onresult = e => {
     let fin = "", inter = "";
@@ -1637,7 +1640,11 @@ function iniciarRec() {
     }
     fimOuvir();
   };
-  try { rec.start(); } catch { if (!recBase) fimOuvir(); else setTimeout(() => { if (!recEnviado) fimOuvir(); }, 400); }
+  try { rec.start(); } catch {
+    // ainda estava encerrando a escuta anterior: termina ela e começa de novo num instante (sem novo pedido de permissão)
+    try { rec.abort(); } catch { /* */ }
+    setTimeout(() => { try { rec.start(); } catch { if (!recBase) fimOuvir(); else if (!recEnviado) fimOuvir(); } }, 250);
+  }
 }
 
 // ---------------- modo sentinela: fica ouvindo e responde quando ouve "Jarvis" ----------------
