@@ -146,11 +146,12 @@ export async function tocarAbertura(op = {}) {
   if (!(await conectado())) return false;
   const f = BACK_IN_BLACK, ap = await aparelho().catch(() => null);
   if (!ap) {
-    if (!op.abrirApp) return false;
-    aberturaEm = Date.now();
+    if (!op.abrirApp || (op.podeAbrir && !op.podeAbrir())) return false;
     const pedido = { acao: "tocar_quando_abrir", corpo: { uris: [f.uri], position_ms: 0 }, esperar: 35 };
     funcaoQueFica(pedido).catch(() => funcao(pedido).catch(() => {})); // sem keepalive no aparelho: vai pelo caminho normal
     await new Promise(r => setTimeout(r, 350)); // dá tempo do pedido sair antes de trocar de app
+    if (op.podeAbrir && !op.podeAbrir()) return false;
+    aberturaEm = Date.now();
     location.href = f.uri; // abre o app do Spotify direto na faixa; o servidor dá o play assim que o iPhone aparecer
     return "abrindo";
   }

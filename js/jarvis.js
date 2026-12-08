@@ -1607,7 +1607,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j79";
+const VER_J = "j80";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1632,8 +1632,11 @@ function trilhaBomDia() {
   if (!trilha.ligada()) return;
   if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
   prenderFala = true;
-  soltaTimer = setTimeout(() => semMusica(0), 3500); // sem esperar: o Spotify que entrar depois fica de fundo
-  spotify.tocarAbertura({ abrirApp: false }).then(res => { // nunca troca de app: toca direto pelo Spotify Connect
+  let desistiu = false; // Spotify não respondeu a tempo: fala sem música e não troca mais de app
+  soltaTimer = setTimeout(() => { desistiu = true; semMusica(0); }, 6000);
+  // Spotify aberto no iPhone: toca direto. Fechado: abre o app do Spotify já tocando o Back in Black; o André volta
+  // em "◀ JARVIS" e a voz entra por cima (escolha do André, 08/12).
+  spotify.tocarAbertura({ abrirApp: ehIOS, podeAbrir: () => !desistiu }).then(res => {
     if (res === "tocando") { spotifyFundoAte = Date.now() + 5 * 60000; if (!prenderFala) return; clearTimeout(soltaTimer); sessaoAudio("playback"); soltarFala(2200); }
     else if (res === "abrindo") {
       clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; esperarVolta = true;
