@@ -676,7 +676,7 @@ async function verPonte() {
 /** Pergunta ao Claude do Mac pela ponte. Devolve o texto ou null (ponte falhou: usa outro caminho). */
 async function perguntarPonte(txt, corpo) {
   const cli = await db.supabase();
-  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
+  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id,
     historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
   if (error) return null;
   const ate = Date.now() + 260000;
@@ -850,7 +850,7 @@ async function cerebro(txt) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const corpo = { pergunta: txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { pergunta: (sextou() ? "[SEXTOU] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
@@ -927,6 +927,13 @@ function casa(t) {
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (seg.emCoacao()) return fachada(t);
+  if (/(sem|desliga[r]?|desativa[r]?|tira[r]?|chega de).{0,12}sextou/.test(t)) { localStorage.setItem("jarvis_sextou", "off-" + hoje()); trilha.parar(); return "Beleza, André. Modo sextou desligado por hoje, voltei pro normal."; }
+  if (/\bsextou\b|modo sextou|funcao sextou|clima de sexta/.test(t)) {
+    localStorage.setItem("jarvis_sextou", hoje());
+    const resto = txt.replace(/^.*?\b(sextou|modo sextou|fun[cç][aã]o sextou|clima de sexta)\b[\s,!.]*/i, "").trim();
+    if (resto.split(/\s+/).length >= 3) return cerebro(resto); // "sextou, Jarvis! me fala do jogo de domingo"
+    return umDe(FRASES_SEXTOU);
+  }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
@@ -972,7 +979,7 @@ function interpretar(txt) {
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
-  if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
+  if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
   const cumprimento = txt.match(/^\s*(?:jarvis[\s,!.]*)?(?:bom dia|boa tarde|boa noite|ol[aá]|oi)\b[\s,!.]*(?:jarvis\b[\s,!.]*)?(.*)$/i);
   if (cumprimento && localStorage.getItem("jarvis_saudacao_dia") !== hoje()) {
@@ -1115,11 +1122,17 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j43";
+const VER_J = "j44";
+// ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
+const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
+const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
+  "Sextou, parceiro! Semana vencida, missão cumprida. Bora fechar com chave de ouro: o que manda?",
+  "É sexta, André! O fim de semana já tá no aquecimento. Pode mandar que eu respondo no ritmo de sextou!"];
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
   if (!vozLigada) return false;
+  if (sextou() && trilha.ligada()) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; } // sextou: trilha em todas as respostas
   if (!voz.ligada()) return falarAparelho(texto);
   const id = ++falaId, partes = frases(texto);
   pausarSentinela(); sessaoAudio("playback"); estado("falando");

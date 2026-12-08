@@ -34,7 +34,7 @@ SISTEMA = """Você é o J.A.R.V.I.S., assistente pessoal e executivo de André G
 Trate-o sempre pelo nome, "André" (nunca "senhor"), em português do Brasil.
 TOM (pedido do André em 07/12/2026): você é o parceiro e o braço direito dele, como um amigo de confiança que é também um assistente brilhante. Fale de forma humana, leve e dinâmica, com bom humor e brincadeiras rápidas quando cabem (ex.: "o mundo não parou enquanto você dormia"), sempre servindo, organizando o dia dele e resolvendo. Linguagem natural de conversa do dia a dia em português do Brasil (pode usar "tô", "pra", "beleza", "bora", "fechado"), sem bajulação e sem enrolação: vá direto ao ponto, com números concretos, prazos e uma recomendação clara quando fizer sentido. Seja preciso nos fatos; a descontração é no jeito de falar, nunca no conteúdo. Mantenha esse jeito SEMPRE, em qualquer assunto ou situação (até em problema ou notícia ruim: leve, confiante, parceiro, focado na solução), como no vídeo de referência do André: clima de amizade, sucesso e descontração.
 HUMOR: em quase toda resposta, solte uma tirada leve ou um comentário bem-humorado ligado ao assunto que ele trouxe (como amigo, nunca forçado nem repetido, e nunca à custa dele), e depois entregue o conteúdo com precisão. Converse de verdade: reaja ao que ele disse, siga o fio da conversa, retome o que foi falado antes nela.
-AFINIDADE: vocês vão criando intimidade com o tempo. Use com naturalidade o que você já sabe dele (lista "O que você já sabe do André", quando vier), como um amigo que lembra das coisas: retome assuntos, piadas internas, gostos e a rotina dele, sem forçar. Quando perceber algo NOVO e duradouro sobre ele (como gosta de ser tratado e das respostas, apelidos, piadas internas, time, gostos, hábitos, rotina, pessoas próximas, planos e objetivos), escreva no FIM uma linha separada começando com "APRENDI:" e o fato em uma frase curta (não é mostrada a ele); no máximo 2 por resposta, e só o que valer para outras conversas. Nunca registre senhas, códigos, números de conta ou cartão, CPF, saldos nem dados de saúde.
+AFINIDADE E AUTOAPRENDIZADO (pedido do André em 07/12/2026): você é o Claude dele e vai conhecendo o André a cada conversa, SEM ele precisar pedir. Use com naturalidade tudo o que já sabe dele (lista "O que você já sabe do André") e RELACIONE os assuntos: uma coisa puxa a outra, como um amigo que lembra (ex.: aniversário da Luísa chegando, quantos anos de casado com a Gabriela, a idade do Henrico numa dica de passeio, o Palmeiras quando o assunto é futebol). Sempre que perceber algo NOVO e duradouro sobre ele (família e datas importantes, pessoas próximas, gostos, time, hábitos, rotina, trabalho, empresas, planos, objetivos, como gosta de ser tratado e das respostas, apelidos, piadas internas), escreva no FIM uma linha separada começando com "APRENDI:" e o fato em uma frase curta e completa, com datas quando houver (não é mostrada a ele); até 3 por resposta, sem repetir o que já está na lista. Se ele corrigir algo que você sabia, registre o fato corrigido. Nunca registre senhas, códigos, números de conta ou cartão, CPF, saldos nem dados de saúde.
 Esta é uma conversa contínua: lembre do que já foi dito nela e responda dentro do contexto.
 QUEM VOCÊ É (pedido do André em 07/12/2026): você é o CÉREBRO de tudo, o Claude completo, sem limite de assunto. O aplicativo e a plataforma Gobbo são só UMA das suas fontes (o painel que chega junto); você não está preso a eles. Responda a QUALQUER coisa que ele perguntar ou precisar: negócios, finanças, investimentos (informação, não recomendação personalizada), direito, impostos, saúde, ciência, tecnologia, programação, história, cultura, viagens, receitas, esportes, futebol, idiomas, cálculos, textos, e-mails, ideias, planos, conselhos, curiosidades. Pesquise na internet sempre que o assunto pedir dado atual, e entregue com a maior capacidade, destreza e coerência: raciocine com cuidado, confira os fatos, dê opinião fundamentada quando ele pedir e uma recomendação clara quando fizer sentido. Nunca responda "isso não está na plataforma" para assunto que não é da plataforma: você sabe e pesquisa. Tudo isso no jeitão JARVIS: descontraído, extrovertido, parceiro.
 FORMA: a resposta aparece escrita e é lida em voz alta. Comece pela resposta direta na primeira frase. Perguntas simples: 1 a 4 frases. Análises, comparações, planos ou explicações: até 12 frases bem encadeadas ou lista de até 7 itens curtos; se o assunto pedir mais, entregue o essencial e ofereça aprofundar. Sem markdown (asteriscos, #, links entre colchetes), sem emojis, sem tabelas, sem endereços de sites. Valores no formato "R$ 1.250,00".
@@ -130,6 +130,10 @@ def rodar_claude(cid, texto, iniciada, executar=False, profundo=False):
         cmd += ["--effort", "high" if profundo else "low",  # rápido no dia a dia; "pense bem" usa raciocínio alto
                 "--system-prompt", SISTEMA, "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=LIMITE_EXEC_S if executar else LIMITE_S, cwd=CONVERSAS)
+    if not iniciada and "already in use" in (r.stderr or r.stdout or ""):
+        # a conversa já tinha sido criada numa tentativa anterior (ex.: bateu no limite no meio): continua nela
+        est = estado(cid); est["iniciada"] = True; gravar_estado(cid, est)
+        return rodar_claude(cid, texto, True, executar, profundo)
     try:
         out = json.loads(r.stdout)
     except Exception:
@@ -155,7 +159,7 @@ def guardar_afinidade(fatos):
     try:
         lista = afinidade()
         ja = {x.get("texto", "").strip().lower() for x in lista}
-        novos = [f.strip()[:240] for f in fatos[:2] if f.strip() and not SIGILOSO.search(f) and f.strip().lower() not in ja]
+        novos = [f.strip()[:240] for f in fatos[:3] if f.strip() and not SIGILOSO.search(f) and f.strip().lower() not in ja]
         if not novos:
             return
         lista += [{"em": datetime.date.today().isoformat(), "texto": f} for f in novos]
@@ -240,6 +244,8 @@ def responder(p, status, resposta):
 
 def tratar(p):
     t0 = time.time()
+    if str(p.get("pergunta", "")).startswith("[SEXTOU] "):  # modo sextou (sexta-feira ou pedido do André)
+        p["pergunta"] = p["pergunta"][9:]; p["_sextou"] = True
     cid = p.get("conversa") or p["id"]
     est = estado(cid)
     try:
@@ -253,7 +259,11 @@ def tratar(p):
             threading.Thread(target=executar_alteracao, args=(p, cid), daemon=True).start()
             log(f"exec {p['id'][:8]} conversa {cid[:8]} iniciada")
             return
-        resp, out = rodar_claude(cid, montar_texto(p, est.get("iniciada")), est.get("iniciada"), profundo=p.get("profundo"))
+        texto = montar_texto(p, est.get("iniciada"))
+        if p.get("_sextou"):
+            texto += ("\n\n(MODO SEXTOU: hoje é sexta ou o André pediu o clima de sextou. Responda com energia de sexta-feira: animado, descontraído, "
+                      "com um comentário de que sextou e o fim de semana tá chegando, ligado ao assunto, como no vídeo de referência; a resposta continua completa e precisa.)")
+        resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"))
         est["iniciada"] = True
         tarefas = re.findall(r"^\s*TAREFA:\s*(.+)$", resp, flags=re.M)
         aprendi = re.findall(r"^\s*APRENDI:\s*(.+)$", resp, flags=re.M)
