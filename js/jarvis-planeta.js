@@ -310,8 +310,9 @@ export function criarPlaneta(canvas) {
   // ---------- modo PLANETA: os assuntos ficam soltos em várias órbitas que se cruzam, girando devagar ----------
   // Dedo/mouse em cima: tudo para. Arrastar: o sistema inteiro (globo e órbitas) vira junto, até o assunto ficar na frente.
   let ultT = 0, giroArr = 0, arrP = null;
-  const ORBS = [{ r: 1.42, incl: -.62, ry: 0, v: .07 }, { r: 1.7, incl: -1.05, ry: .9, v: -.05 }, { r: 1.95, incl: -.38, ry: -.7, v: .04 },
-    { r: 1.58, incl: -1.35, ry: 2.1, v: -.06 }, { r: 1.84, incl: -.8, ry: -2.0, v: .05 }];
+  // velocidade parecida com a dos antigos cometas (09/12: "rodando igual aquelas 2 estrelas brilhantes")
+  const ORBS = [{ r: 1.42, incl: -.62, ry: 0, v: .3 }, { r: 1.7, incl: -1.05, ry: .9, v: -.22 }, { r: 1.95, incl: -.38, ry: -.7, v: .17 },
+    { r: 1.58, incl: -1.35, ry: 2.1, v: -.26 }, { r: 1.84, incl: -.8, ry: -2.0, v: .2 }];
   const faseOrb = ORBS.map(() => 0);
   const rMax = Math.max(...ORBS.map(o => o.r));
   function orbitaAssuntos(t, eb, frente) {
@@ -332,7 +333,7 @@ export function criarPlaneta(canvas) {
     itens.forEach((it, i) => {
       const k = i % nO, j = cont[k]++, o = ORBS[k];
       const th = faseOrb[k] + (j / porOrb[k]) * Math.PI * 2 + hash(it.id) * (Math.PI * 2 / porOrb[k]) * .8; // solto, sem fila
-      it.orb = ponto(o, th);
+      it.orb = ponto(o, th); it.orbTh = th; it.orbK = k;
     });
     const lista = itens.filter(it => it.orb && (it.orb.z >= -.05) === frente).sort((a, b) => a.orb.z - b.orb.z);
     const maisPerto = frente && hover ? lista.reduce((m, it) => (!m || Math.hypot(hover.x - it.orb.x, hover.y - it.orb.y) < Math.hypot(hover.x - m.orb.x, hover.y - m.orb.y)) ? it : m, null) : null;
@@ -341,9 +342,18 @@ export function criarPlaneta(canvas) {
       const st = it.nivel ? (STATUS[it.nivel] || "#6f93a8") : rgba(cor, 1);
       const al = (frente ? .55 + .45 * Math.max(0, z) : .22) * eb;
       ctx.globalAlpha = Math.min(1, al + (k > 1.2 ? .4 : 0));
-      ctx.fillStyle = fixo || k > 1.4 ? st : "rgba(5,12,22,.9)"; ctx.strokeStyle = st; ctx.lineWidth = 1.4;
-      if (frente && (fixo || k > 1.3)) { ctx.shadowColor = st; ctx.shadowBlur = 12; }
-      ctx.beginPath(); ctx.arc(x, y, (movel ? 4.8 : 4.2) * f * k, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      // cometa: rastro pela órbita + cabeça brilhante (como as estrelas que corriam antes)
+      const o = ORBS[it.orbK], sent = Math.sign(o.v) || 1, parado = hover || selC || arrP;
+      if (!parado) for (let q = 1; q <= 7; q++) {
+        const p2 = ponto(o, it.orbTh - sent * q * .045);
+        ctx.fillStyle = rgba(cor, (frente ? .5 : .18) * (1 - q / 8) * eb);
+        ctx.beginPath(); ctx.arc(p2.x, p2.y, Math.max(.6, (2.4 - q * .25) * p2.f), 0, 6.3); ctx.fill();
+      }
+      const rg = (movel ? 10 : 9) * f * Math.min(k, 1.8);
+      const gc = ctx.createRadialGradient(x, y, 0, x, y, rg);
+      gc.addColorStop(0, rgba([255, 255, 255], (frente ? .95 : .45) * eb)); gc.addColorStop(.35, it.nivel ? st : rgba(cor, .7 * eb)); gc.addColorStop(1, rgba(cor, 0));
+      ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(x, y, rg, 0, 6.3); ctx.fill();
+      if (frente && (fixo || k > 1.3)) { ctx.strokeStyle = st; ctx.lineWidth = 1.5; ctx.shadowColor = st; ctx.shadowBlur = 14; ctx.beginPath(); ctx.arc(x, y, (movel ? 6 : 5) * f * k, 0, 6.3); ctx.stroke(); ctx.shadowBlur = 0; }
       if (frente) {
         const principal = fixo || (it === maisPerto && k > 1.2);
         const fs = Math.round(10.5 * (principal ? Math.min(Math.max(k, 1.5), 1.9) : Math.min(k, 1.1)));
