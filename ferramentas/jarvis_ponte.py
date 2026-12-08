@@ -16,7 +16,7 @@ Segredos não ficam aqui (repositório público): a chave do Supabase vem do Cha
 (gobbo-backup-supabase) e o login do Claude é o do próprio Claude Code (claude auth login).
 O registro (ponte.log) guarda só horários, ids e tempos, nunca o texto das perguntas.
 """
-import datetime, glob, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.request
+import datetime, glob, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
 
 URL = "https://uafyxzseyyevvdwnctfm.supabase.co"
 PASTA = os.path.expanduser("~/.gobbo/jarvis-ponte")
@@ -115,7 +115,93 @@ def gravar_estado(cid, e):
         json.dump(e, f)
 
 
-def rodar_claude(cid, texto, iniciada, executar=False, profundo=False):
+ANEXOS = os.path.expanduser("~/.gobbo/jarvis-anexos")
+FERRAMENTAS = os.path.expanduser("~/.gobbo/ferramentas")
+
+
+def _texto_office(arq):
+    """Texto de Word/Excel/PowerPoint (sem programas extras: textutil do Mac ou o XML de dentro do arquivo)."""
+    ext = arq.rsplit(".", 1)[-1].lower()
+    if ext in ("doc", "docx", "rtf", "odt"):
+        r = subprocess.run(["textutil", "-convert", "txt", "-stdout", arq], capture_output=True, text=True, timeout=60)
+        return r.stdout
+    import zipfile, xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(arq)
+    if ext == "xlsx":
+        comp = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            raiz = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            comp = ["".join(t.text or "" for t in si.iter() if t.tag.endswith("}t")) for si in raiz if si.tag.endswith("}si")]
+        linhas = []
+        for nome in sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet")):
+            linhas.append(f"### {nome.rsplit('/', 1)[-1]}")
+            for row in ET.fromstring(z.read(nome)).iter():
+                if not row.tag.endswith("}row"):
+                    continue
+                cel = []
+                for c in row:
+                    v = next((x.text for x in c if x.tag.endswith("}v")), "") or ""
+                    if c.get("t") == "s" and v.isdigit() and int(v) < len(comp):
+                        v = comp[int(v)]
+                    elif c.get("t") == "inlineStr":
+                        v = "".join(t.text or "" for t in c.iter() if t.tag.endswith("}t"))
+                    cel.append(v)
+                linhas.append(" | ".join(cel))
+        return "\n".join(linhas)
+    if ext == "pptx":
+        out = []
+        for nome in sorted((n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")), key=lambda n: int(re.sub(r"\D", "", n) or 0)):
+            out.append(f"### {nome.rsplit('/', 1)[-1]}: " + " ".join(t.text or "" for t in ET.fromstring(z.read(nome)).iter() if t.tag.endswith("}t")))
+        return "\n".join(out)
+    return ""
+
+
+def preparar_anexos(p):
+    """Baixa os anexos da pergunta e devolve (pasta, texto para o Claude). Vídeo vira quadros + transcrição do áudio."""
+    anexos = p.get("anexos") or []
+    if not anexos:
+        return None, ""
+    pasta = os.path.join(ANEXOS, p["id"])
+    os.makedirs(pasta, exist_ok=True)
+    linhas = []
+    for a in anexos[:10]:
+        nome = re.sub(r"[^\w.\-]+", "_", a.get("nome") or "arquivo")[-80:]
+        arq = os.path.join(pasta, nome)
+        try:
+            req = urllib.request.Request(URL + "/storage/v1/object/jarvis-anexos/" + urllib.parse.quote(a["caminho"]),
+                                         headers={"apikey": CHAVE, "Authorization": "Bearer " + CHAVE})
+            with urllib.request.urlopen(req, timeout=180) as r, open(arq, "wb") as f:
+                f.write(r.read())
+        except Exception as e:  # noqa
+            linhas.append(f"- {a.get('nome')}: não consegui baixar ({e})"); continue
+        tipo, ext = (a.get("tipo") or ""), nome.rsplit(".", 1)[-1].lower()
+        if tipo.startswith("video/") or ext in ("mov", "mp4", "m4v"):
+            qd = os.path.join(pasta, nome + "-quadros"); os.makedirs(qd, exist_ok=True)
+            subprocess.run([os.path.join(FERRAMENTAS, "quadros"), arq, qd, "8", "q"], capture_output=True, timeout=180)
+            fala = subprocess.run([os.path.join(FERRAMENTAS, "transcrever"), arq], capture_output=True, text=True, timeout=600).stdout
+            fala = re.sub(r"^locale.*\n", "", fala).strip()
+            linhas.append(f"- VÍDEO {a.get('nome')}: 8 quadros em ordem em {qd}/q0.jpg … q7.jpg (abra com Read para ver as imagens). "
+                          f"Transcrição do áudio: {fala[:6000] or '(sem fala reconhecida)'}")
+        elif tipo.startswith("audio/") or ext in ("m4a", "mp3", "wav", "aac", "caf"):
+            fala = subprocess.run([os.path.join(FERRAMENTAS, "transcrever"), arq], capture_output=True, text=True, timeout=600).stdout
+            fala = re.sub(r"^locale.*\n", "", fala).strip()
+            linhas.append(f"- ÁUDIO {a.get('nome')}: transcrição: {fala[:6000] or '(sem fala reconhecida)'}")
+        elif ext in ("doc", "docx", "rtf", "odt", "xlsx", "pptx"):
+            try:
+                txt = _texto_office(arq)
+            except Exception as e:  # noqa
+                txt = f"(não consegui ler: {e})"
+            extraido = arq + ".txt"
+            with open(extraido, "w") as f:
+                f.write(txt)
+            linhas.append(f"- {a.get('nome')}: texto extraído em {extraido} (abra com Read)")
+        else:  # imagem, PDF, texto, CSV, JSON: o Claude lê direto
+            linhas.append(f"- {a.get('nome')} ({tipo or ext}): {arq} (abra com Read)")
+    return pasta, ("\n\nARQUIVOS QUE O ANDRÉ ANEXOU (analise de verdade, como no app do Claude: abra cada um com a ferramenta Read, "
+                   "olhe as imagens e páginas, e responda ao pedido dele com base no conteúdo):\n" + "\n".join(linhas))
+
+
+def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_anexos=None):
     cmd = [claude_bin(), "-p", texto, "--output-format", "json", "--model", "claude-opus-5-5",
            "--strict-mcp-config", "--setting-sources", "user"]
     cmd += ["--resume", cid] if iniciada else ["--session-id", cid]
@@ -126,14 +212,17 @@ def rodar_claude(cid, texto, iniciada, executar=False, profundo=False):
                 "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep",
                 f"Bash(git -C {PROJETO} status:*)", f"Bash(git -C {PROJETO} diff:*)", f"Bash(git -C {PROJETO} log:*)",
                 f"Bash(git -C {PROJETO} add:*)", f"Bash(git -C {PROJETO} commit:*)"]
+    elif pasta_anexos:  # com arquivos: pode abrir (só ler) a pasta dos anexos desta pergunta
+        cmd += ["--effort", "high" if profundo else "medium", "--system-prompt", SISTEMA, "--add-dir", pasta_anexos,
+                "--tools", "WebSearch,WebFetch,Read", "--allowedTools", "WebSearch", "WebFetch", "Read"]
     else:
         cmd += ["--effort", "high" if profundo else "low",  # rápido no dia a dia; "pense bem" usa raciocínio alto
                 "--system-prompt", SISTEMA, "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch"]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=LIMITE_EXEC_S if executar else LIMITE_S, cwd=CONVERSAS)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=LIMITE_EXEC_S if executar else (600 if pasta_anexos else LIMITE_S), cwd=CONVERSAS)
     if not iniciada and "already in use" in (r.stderr or r.stdout or ""):
         # a conversa já tinha sido criada numa tentativa anterior (ex.: bateu no limite no meio): continua nela
         est = estado(cid); est["iniciada"] = True; gravar_estado(cid, est)
-        return rodar_claude(cid, texto, True, executar, profundo)
+        return rodar_claude(cid, texto, True, executar, profundo, pasta_anexos)
     try:
         out = json.loads(r.stdout)
     except Exception:
@@ -260,10 +349,12 @@ def tratar(p):
             log(f"exec {p['id'][:8]} conversa {cid[:8]} iniciada")
             return
         texto = montar_texto(p, est.get("iniciada"))
+        pasta_anexos, txt_anexos = preparar_anexos(p)
+        texto += txt_anexos
         if p.get("_sextou"):
             texto += ("\n\n(MODO SEXTOU: hoje é sexta ou o André pediu o clima de sextou. Responda com energia de sexta-feira: animado, descontraído, "
                       "com um comentário de que sextou e o fim de semana tá chegando, ligado ao assunto, como no vídeo de referência; a resposta continua completa e precisa.)")
-        resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"))
+        resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos)
         est["iniciada"] = True
         tarefas = re.findall(r"^\s*TAREFA:\s*(.+)$", resp, flags=re.M)
         aprendi = re.findall(r"^\s*APRENDI:\s*(.+)$", resp, flags=re.M)

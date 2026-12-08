@@ -676,16 +676,16 @@ async function verPonte() {
 /** Pergunta ao Claude do Mac pela ponte. Devolve o texto ou null (ponte falhou: usa outro caminho). */
 async function perguntarPonte(txt, corpo) {
   const cli = await db.supabase();
-  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id,
+  const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
     historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
   if (error) return null;
-  const ate = Date.now() + 260000;
+  const inicio = Date.now(), ate = inicio + (corpo.anexos?.length ? 720000 : 260000); // arquivo/vídeo leva mais tempo
   while (Date.now() < ate) {
     await new Promise(r => setTimeout(r, 1200));
     const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
     if (r?.status === "pronta") return r.resposta;
     if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
-    if (r?.status === "nova" && Date.now() - (ate - 260000) > 6000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
+    if (r?.status === "nova" && Date.now() - inicio > 6000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
   }
   ultimoErroPonte = "demorou demais"; return null;
 }
@@ -845,12 +845,12 @@ async function apresentacao(txt) {
   if (db.getModo() === "supabase" && await verPonte()) return cerebro(txt);
   return APRESENTA;
 }
-async function cerebro(txt) {
+async function cerebro(txt, extra = {}) {
   avisoImediato(); // responde na hora ("Boa tarde, André. Já vou verificar…") enquanto consulta o Claude do Mac
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const corpo = { pergunta: (sextou() ? "[SEXTOU] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
@@ -863,7 +863,7 @@ async function cerebro(txt) {
       if (ultimoErroPonte === "dormindo" && !chaveNuvem) { linkClaude = txt; return DORMINDO; }
       if (!chaveNuvem) return "André, detectei uma falha ao consultar o Claude do Mac" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Recomendo tentar novamente em instantes.";
     } else if (!chaveNuvem) {
-      const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: txt, conversa: conv.id,
+      const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
         historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo });
       if (error) throw error;
       linkClaude = txt; return DORMINDO;
@@ -1122,7 +1122,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j44";
+const VER_J = "j46";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1332,8 +1332,28 @@ function alternarSentinela(liga) {
 
 let escutarDepois = false, conversaNova = false, ackEspecial = "";
 const ACKS = ["Deixa comigo, André.", "Um segundinho, André.", "Já vejo isso, André.", "Certo, André."];
+// ---------------- anexos: foto, vídeo, PDF e arquivos vão para o Claude analisar (como no app do Claude) ----------------
+let anexosSel = [];
+function mostrarAnexos() {
+  const el = $("anexosSel"); el.hidden = !anexosSel.length;
+  el.innerHTML = anexosSel.map((f, i) => `<span class="ax"><span>${f.type.startsWith("image/") ? "🖼" : f.type.startsWith("video/") ? "🎬" : f.type === "application/pdf" ? "📄" : "📎"} ${esc(f.name)}</span><button type="button" data-i="${i}" title="Tirar">✕</button></span>`).join("");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => { anexosSel.splice(+b.dataset.i, 1); mostrarAnexos(); });
+}
+async function subirAnexos(lista) {
+  const cli = await db.supabase(), out = [];
+  for (const f of lista) {
+    const nome = f.name.normalize("NFD").replace(/[^\w.\-]+/g, "_").slice(-80);
+    const caminho = `${conv.id}/${Date.now()}-${nome}`;
+    const { error } = await cli.storage.from("jarvis-anexos").upload(caminho, f, { contentType: f.type || "application/octet-stream", upsert: false });
+    if (error) throw new Error("não consegui enviar " + f.name + ": " + error.message);
+    out.push({ caminho, nome: f.name, tipo: f.type || "", tamanho: f.size });
+  }
+  return out;
+}
 async function enviar(txt, op = {}) {
-  txt = (txt || "").trim(); if (!txt) return;
+  txt = (txt || "").trim();
+  if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
+  if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
   avisarEmUso();
   if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
@@ -1357,6 +1377,23 @@ async function enviar(txt, op = {}) {
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
+}
+
+async function enviarComAnexos(txt, op = {}) {
+  const lista = anexosSel; anexosSel = []; mostrarAnexos();
+  const pedido = txt || (lista.length > 1 ? "Analise esses arquivos pra mim." : "Analise esse arquivo pra mim.");
+  porVoz = !!op.voz; calar(); avisarEmUso(); $("texto").value = "";
+  if (trava.emIntruso()) return;
+  if (!(await trava.confirmarPedido(pedido))) { msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
+  const rotulo = pedido + "\n📎 " + lista.map(f => f.name).join(", ");
+  estado("pensando"); $("subEstado").textContent = "enviando " + (lista.length > 1 ? lista.length + " arquivos" : "o arquivo") + "…";
+  try {
+    const anexos = await subirAnexos(lista);
+    $("subEstado").textContent = "o Claude está analisando…";
+    let r = await cerebro(pedido, { anexos });
+    r = fecho(r); hist.push({ role: "user", content: rotulo }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+    responder(r, rotulo); subEstado();
+  } catch (e) { responder("André, " + (e.message || e) + ". Tenta de novo?", rotulo); }
 }
 
 // ---------------- início ----------------
@@ -1444,6 +1481,9 @@ async function iniciar() {
   $("legenda")?.addEventListener("click", () => calar());
   if (!Rec) $("bSent").style.display = "none";
   $("form").onsubmit = e => { e.preventDefault(); enviar($("texto").value); };
+  $("bAnexo").onclick = () => $("arquivos").click();
+  $("arquivos").onchange = e => { const fs = [...e.target.files].filter(f => f.size <= 200 * 1024 * 1024); if (fs.length < e.target.files.length) responder("André, arquivo acima de 200 MB eu não consigo receber; mandei só os outros.");
+    anexosSel.push(...fs); e.target.value = ""; mostrarAnexos(); $("texto").focus(); };
   $("atalhos").innerHTML = ["Nova conversa", "Meus avisos", "Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));

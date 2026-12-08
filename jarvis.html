@@ -89,10 +89,13 @@
     <footer class="dock">
       <form id="form" class="entrada" autocomplete="off">
         <span class="pt"></span>
+        <button type="button" id="bAnexo" class="mic anexo" title="Anexar foto, vídeo, PDF ou arquivo">📎</button>
+        <input id="arquivos" type="file" multiple hidden accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx,.rtf,.odt,.json,.md">
         <input id="texto" placeholder="Fale ou escreva para JARVIS…" enterkeyhint="send">
         <button type="button" id="bMic" class="mic" title="Falar">🎙</button>
         <button type="submit" class="enviar" title="Enviar">↑</button>
       </form>
+      <div id="anexosSel" class="anexos-sel" hidden></div>
       <nav class="modulos">
         <a href="index.html#holding" title="Holding"><span>▦</span><b>Holding</b></a>
         <a href="index.html#lancamentos" title="Lançamentos"><span>≡</span><b>Lançam.</b></a>
