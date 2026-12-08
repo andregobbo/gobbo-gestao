@@ -10,6 +10,7 @@ const GRUPOS = [
   { nome: "Gobbo Logística e Serviços", empresas: ["logistica"] },
   { nome: "SkyFit · Campo Limpo e Francisco Morato", empresas: ["sky_cl", "sky_morato"] },
   { nome: "Família e pessoal", empresas: ["familia"] },
+  { nome: "Marketing do grupo · SkyFit e Logística", empresas: ["marketing"] },
 ];
 const fData = d => d ? new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) : "";
 let cli, agentes = [], porId = {}, relatorios = [], mensagens = [], demo = location.hash === "#demo";

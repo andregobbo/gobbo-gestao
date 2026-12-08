@@ -811,6 +811,58 @@ function falarComAgente(t) {
   return `${a.nome} na linha, André! ${a.cargo}. Pode mandar a pergunta direto pra ele. Pra voltar, é só dizer "volta pro Jarvis".`;
 }
 
+// ---- propostas da equipe por voz: "quais propostas tem?", "aprova a proposta do Rui", "recusa a proposta 2" ----
+const RE_DECIDIR = /\b(aprova|aprovar|aprove|aprovo|autoriza|autorizar|autorize|autorizo|recusa|recusar|recuse|recuso|nega|negar|negue|rejeita|rejeitar|rejeite)\b.{0,30}\bpropostas?\b/;
+const RE_LISTAR_PROPOSTAS = /\b(quais|lista|liste|mostra|mostre|le|leia)\s+(sao\s+)?(as\s+)?propostas?\b|\bpropostas?\s+(abertas?|pendentes?|da equipe|dos agentes|esperando|para aprovar|aguardando)/;
+const ORDINAIS = { um: 1, uma: 1, primeira: 1, dois: 2, duas: 2, segunda: 2, tres: 3, terceira: 3, quatro: 4, quarta: 4, cinco: 5, quinta: 5 };
+async function propostasAbertas() {
+  const cli = await db.supabase();
+  const { data } = await cli.from("agentes_propostas").select("id,agente_id,data,texto,motivo").eq("status", "aguardando").order("criado_em");
+  return data || [];
+}
+const nomeAgente = id => (equipe.find(a => a.id === id) || {}).nome || id;
+async function listarPropostas() {
+  if (db.getModo() !== "supabase") return "André, as propostas da equipe só aparecem com o login real.";
+  const ps = await propostasAbertas();
+  if (!ps.length) return "Nenhuma proposta esperando você, André. A equipe tá tocando o resto sozinha.";
+  return `Tem ${ps.length} proposta${ps.length > 1 ? "s" : ""} esperando seu OK, André. ` +
+    ps.map((p, i) => `${i + 1}: ${nomeAgente(p.agente_id)} propõe ${p.texto.replace(/\.$/, "")}.`).join(" ") +
+    ` Pra decidir, diga por exemplo: aprova a proposta ${ps.length > 1 ? "1" : "do " + nomeAgente(ps[0].agente_id)}.`;
+}
+async function decidirPorVoz(t) {
+  if (db.getModo() !== "supabase") return "André, as propostas da equipe só funcionam com o login real.";
+  const aprovar = /\b(aprov|autoriz)/.test(t);
+  let ps = await propostasAbertas();
+  if (!ps.length) return "Não tem nenhuma proposta esperando, André.";
+  const todos = ps;
+  const ag = equipe.find(a => a.id !== "jarvis" && new RegExp("\\b" + sem(a.nome).replace(/[^a-z]/g, "")).test(t));
+  if (ag) ps = ps.filter(p => p.agente_id === ag.id);
+  const mn = t.match(/proposta\s+(?:numero\s+|n\s+)?(\d+|um|uma|dois|duas|tres|primeira|segunda|terceira|quatro|quarta|cinco|quinta)\b/);
+  const mo = t.match(/\b(primeira|segunda|terceira|quarta|quinta)\s+proposta/);
+  const num = mn ? (parseInt(mn[1], 10) || ORDINAIS[mn[1]]) : mo ? ORDINAIS[mo[1]] : 0;
+  let alvo = null;
+  if (num) alvo = (ag ? ps : todos)[num - 1];
+  else if (ps.length === 1) alvo = ps[0];
+  if (!alvo) {
+    if (!ps.length) return `O ${ag.nome} não tem proposta esperando, André.`;
+    return "Tem mais de uma, André: " + ps.map((p, i) => `${i + 1}, ${nomeAgente(p.agente_id)}: ${p.texto.replace(/\.$/, "")}`).join("; ") +
+      `. Diga qual, por exemplo: ${aprovar ? "aprova" : "recusa"} a proposta 1${ag ? " do " + ag.nome : ""}.`;
+  }
+  if (aprovar && !(await trava.confirmarPedido("aprovar a proposta de " + nomeAgente(alvo.agente_id)))) return "Aprovação cancelada: identidade não confirmada.";
+  const cli = await db.supabase();
+  let tarefa_id = null;
+  if (aprovar) {
+    const { data, error } = await cli.from("jarvis_tarefas").insert({ tipo: "tarefa", status: "nova", destino: "claude",
+      texto: `Proposta aprovada pelo André (agente ${nomeAgente(alvo.agente_id)}, ${alvo.data}): ${alvo.texto}${alvo.motivo ? " — Motivo: " + alvo.motivo : ""}` }).select("id").single();
+    if (error) return "André, não consegui criar a tarefa (" + error.message + ").";
+    tarefa_id = data.id;
+  }
+  const { error } = await cli.from("agentes_propostas").update({ status: aprovar ? "aprovada" : "recusada", decidido_em: new Date().toISOString(), tarefa_id }).eq("id", alvo.id);
+  if (error) return "André, não consegui gravar a decisão (" + error.message + ").";
+  return aprovar ? `Aprovada, André! A proposta do ${nomeAgente(alvo.agente_id)} foi pra fila do Claude: ${alvo.texto}`
+    : `Beleza, recusada. O ${nomeAgente(alvo.agente_id)} anota o seu critério e não volta com essa.`;
+}
+
 // ---- CÉREBRO (base de conhecimento) e reserva do Google ----
 // "guarda isso no cérebro" (com texto ou anexos): o Claude lê, destila e guarda em notas ligadas (página cerebro.html).
 const RE_CEREBRO = /((ensin|guard|grav|salv|coloc|adicion|bot|anot|registr|cadastr|aprend)\w*\b.{0,50}\b(no|ao|pro|pra o|para o|dentro do|nesse|neste) (meu )?cerebro|ensinar (algo|isso|uma coisa)? ?(novo )?ao cerebro|^\s*(jarvis[\s,]*)?cerebro[,:]? (aprend|guard|grav|anot))/;
@@ -1017,6 +1069,8 @@ function interpretar(txt) {
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
+  if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
+  if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
   { const ag = falarComAgente(t); if (ag) return ag; }
   if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
   if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
@@ -1208,7 +1262,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j50";
+const VER_J = "j51";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",

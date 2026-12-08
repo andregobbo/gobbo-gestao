@@ -579,6 +579,8 @@ TEMAS_AGENTES = [
     ("leo", r"skyfit|sky fit|academia|campo limpo|francisco morato|aluno"),
     ("clara", r"familia|pessoal|minha casa|filh|luisa|henrico|gabriela|escola|imovel|aluguel"),
     ("bento", r"backup|erro do app|conferenc|dados errad|duplicad|pendencia"),
+    ("lia", r"marketing|instagram|rede social|redes sociais|post|postagem|conteudo|propaganda|divulga|marca|google meu negocio|avaliac"),
+    ("teo", r"anuncio|trafego|campanha|lead|meta ads|google ads|funil|captac|matricula|vender mais"),
 ]
 
 
