@@ -395,3 +395,6 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
 .pg-card { border: 1px solid var(--borda); border-left: 3px solid #2ee59d; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
 .pg-card.atencao { border-left-color: #ffc14d; } .pg-card.critico { border-left-color: #ff5c6c; }
 .pg-card span { font-size: 10.5px; opacity: .75; } .pg-card b { font-size: 16px; color: var(--ciano); } .pg-card em { font-size: 10px; font-style: normal; opacity: .7; }
+
+/* tela limpa (09/12): a caixa de conversa só aparece durante a conversa; encerrou, some e fica o 💬 no topo */
+html:not(.conversando) .conversa-card { display: none; }

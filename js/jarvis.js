@@ -373,12 +373,20 @@ function encerrarConversa(aviso = true) {
   conv = novaConv(); perguntaDoCerebro = false; hist.length = 0; escutarDepois = false; aguardandoMais = false;
   if (agenteAtivo && !new URLSearchParams(location.search).get("agente")) definirAgente(null, false);
   $("conversa").innerHTML = "";
-  if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa encerrada e registrada no Claude. Nova conversa."; $("conversa").appendChild(el); }
+  legenda(""); // tela limpa (09/12): a caixa fecha e fica só o 💬 lá em cima e o cérebro no meio para abrir outra
+}
+/** 💬 no topo: abre uma caixa de conversa nova (se havia uma aberta, ela é encerrada antes). */
+function novaConversaTopo() {
+  if (document.documentElement.classList.contains("conversando")) encerrarConversa(false);
+  emConversa(); abrirAba("conversa");
+  const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Nova conversa. Fale (toque no cérebro ou no microfone) ou digite.";
+  $("conversa").appendChild(el);
+  const i = document.querySelector("#form input, #form textarea"); if (i && !matchMedia("(pointer: coarse)").matches) i.focus();
 }
 const semMd = t => String(t || "").replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
 function msg(texto, quem, voz = false) {
   texto = semMd(texto);
-  if (quem === "u") emConversa();
+  if (quem === "u" || quem === "j") emConversa();
   if (!document.querySelector('.abas [data-aba="conversa"]').classList.contains("on")) abrirAba("conversa");
   $("conversa").querySelector(".msg.sis")?.remove();
   $("conversa").querySelector(".msg.ao-vivo")?.remove();
@@ -1205,6 +1213,14 @@ async function cerebro(txt, extra = {}) {
   }
 }
 
+// encerrar a conversa (09/12): a frase inteira é de despedida/fechamento, com "obrigado", "Jarvis", "certo" em volta
+const _CORTES = "(?:obrigad[oa]|muito obrigad[oa]|valeu|jarvis|jarbas|certo|ok|beleza|perfeito|otimo|show|entao|e isso|por (?:hoje|agora|enquanto)|ate (?:mais|logo|amanha)|tchau|abraco|[\\s,.!])*";
+const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja pode )?(?:" +
+  "(?:fech|encerr|finaliz|termin)[a-z]*(?: (?:a|nossa|essa|esta|o|por|de)?\\s?(?:conversa|papo|caixa|aqui|ai|tudo|janela|por aqui|por hoje))?" +
+  "|nova conversa|(?:e |era )?so isso|por (?:hoje|agora|enquanto) e so|fim de (?:papo|conversa)|tchau|ate (?:mais|logo|amanha)|nao,? obrigad[oa]" +
+  ")" + _CORTES + "$");
+const RE_ELOGIO = /(gostei (bastante|muito|demais)|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
+
 // ---------------- painel gerado na hora (09/12): "Jarvis, monta um painel de …" ----------------
 // O Claude devolve os números em linhas CARD; o app desenha os cartões na conversa e fala só o comentário.
 const RE_PAINEL = /\b(mont|cri|ger|faz|fac|mostr|abr)[a-z]*\b[a-z ]{0,20}\b(painel|dashboard|quadro de numeros|quadro resumo)\b/;
@@ -1326,6 +1342,13 @@ function interpretar(txt) {
     const resto = txt.replace(/^.*?\b(sextou|modo sextou|fun[cç][aã]o sextou|clima de sexta)\b[\s,!.]*/i, "").trim();
     if (resto.split(/\s+/).length >= 3) return cerebro(resto); // "sextou, Jarvis! me fala do jogo de domingo"
     return umDe(FRASES_SEXTOU);
+  }
+  if (RE_ENCERRAR.test(t) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
+    encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
+    return /nova conversa/.test(t) ? "Feito, André. Conversa fechada; quando quiser, começamos outra." : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
+  }
+  if (RE_ELOGIO.test(t) && !RE_ESTILO.test(t) && hist.length) { // elogio: registra a resposta como referência e segue a conversa normal
+    guardarEstilo("elogio: " + txt).catch(() => {});
   }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
@@ -1533,7 +1556,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j64";
+const VER_J = "j65";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1914,6 +1937,7 @@ function telaAviso(html) { document.body.innerHTML = `<div class="aviso-tela">${
 async function iniciar() {
   relogio(); setInterval(relogio, 15000);
   $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
+  $("bNovaConv").onclick = () => novaConversaTopo();
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
     if (!vozLigada) calar(); estado(estadoAtual); };
@@ -2033,7 +2057,7 @@ async function iniciar() {
   // aviso que chega enquanto o André fala (ou o JARVIS pensa/fala) espera a vez: nunca atravessa a fala dele
   const responderQuandoLivre = (t, p, n = 0) => (ouvindo || (n < 80 && ["ouvindo", "pensando", "falando"].includes(estadoAtual)))
     ? setTimeout(() => responderQuandoLivre(t, p, n + 1), 1500) : responder(t, p);
-  if (!seg.emCoacao()) avisos.iniciar({ db, responder: responderQuandoLivre, mostrar: t => msg(t, "j"), aparelho: trava.aparelho, outroEmUso }).catch(() => {});
+  if (!seg.emCoacao()) avisos.iniciar({ db, responder: responderQuandoLivre, mostrar: t => { legenda(t); setTimeout(() => legenda(""), 7000); }, aparelho: trava.aparelho, outroEmUso }).catch(() => {});
   ligarCanalAparelhos().catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
   if (new URLSearchParams(location.search).has("avisos")) { history.replaceState(null, "", location.pathname); setTimeout(() => enviar("meus avisos"), 1200); }
