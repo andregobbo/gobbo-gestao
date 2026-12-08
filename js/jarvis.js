@@ -1375,9 +1375,9 @@ function interpretar(txt) {
     if (resto.split(/\s+/).length >= 3) return cerebro(resto); // "sextou, Jarvis! me fala do jogo de domingo"
     return umDe(FRASES_SEXTOU);
   }
-  if (RE_REPETIR.test(t)) { // "repita", "responda de novo em áudio", "o telefone tocou": a mesma resposta, sem nova consulta
+  if (RE_REPETIR.test(t) || (t.split(/\s+/).length <= 10 && /\b(repit|repet)[a-z]*\b/.test(t) && !/(pesquis|relatorio|lancament|analis|calcul|tarefa)/.test(t))) { // "repita", "responda de novo em áudio", "o telefone tocou": a mesma resposta, sem nova consulta
     const ult = [...hist].reverse().find(h => h.role === "assistant");
-    if (ult) { porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
+    if (ult) { registrarSituacao("pediu_repetir", { fala: txt.slice(0, 160) }); porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
   }
   if (RE_ENCERRAR.test(t) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
     encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
@@ -1598,7 +1598,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j71";
+const VER_J = "j72";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1634,7 +1634,7 @@ function trilhaBomDia() {
 let perguntaInterrompida = "";
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && ouvindo && rec) { // telefone tocou no meio da pergunta: guarda o que ouviu e NÃO envia pela metade
-    perguntaInterrompida = (recTxt + " " + recInter).trim();
+    perguntaInterrompida = juntarFala(recTxt, recInter);
     recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("bMic").classList.remove("segurando");
     $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto");
     registrarSituacao("interrompido_ouvindo", { ouvido: perguntaInterrompida.slice(0, 300) });
@@ -1780,7 +1780,7 @@ const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|n
 function armarSilencio() {
   clearTimeout(recSilencio);
   if (recSegurando) return;
-  const tudo = (recTxt + " " + recInter).trim();
+  const tudo = juntarFala(recTxt, recInter);
   const espera = !tudo ? ESPERA_INICIO : (FIM_PENDURADO.test(sem(tudo)) ? PAUSA_PENSANDO : PAUSA_FIM);
   recSilencio = setTimeout(pararOuvir, espera);
 }
@@ -1794,7 +1794,7 @@ function pararOuvir() {
 const RE_FRAGMENTO = /^\s*(e|ok|okay|top|ta|tah|hum|hmm|ah|eh|e ai|entao|tipo|assim|me|me passe|me passa|me fala|me fale|me diz|me diga|me mostra|me mostre|quero|qual|o|a|os|as|de|do|da|que|pra|para)[\s.!?,]*$/;
 function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
-  const tudo = (recTxt + " " + recInter).trim();
+  const tudo = juntarFala(recTxt, recInter);
   if (tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { // "ok", "e", "top", "me passe": pedaço solto, não vira pergunta
     recEnviado = true; registrarSituacao("fragmento_nao_enviado", { ouvido: tudo.slice(0, 60) });
     $("conversa").querySelector(".msg.ao-vivo")?.remove(); $("texto").value = /^(me |)(passe|passa|fala|fale|diz|diga|mostra|mostre)/.test(sem(tudo)) ? tudo + " " : "";
@@ -1819,14 +1819,35 @@ function ouvir(op = {}) {
 // Um "ouvido" só para a sessão inteira (08/12): criar um reconhecimento novo a cada toque (e a cada pausa da fala) fazia
 // o iPhone pedir a permissão do microfone de novo. Reaproveitando o mesmo, ele pede no máximo uma vez por abertura do app.
 let recUnico = null;
+// O iPhone, ao religar o mesmo reconhecimento, às vezes devolve de novo o que já tinha ouvido ("já me passa… já me passa…").
+// Junta sem repetir: sobreposição entre o fim do que já tinha e o começo do novo, e frase inteira dobrada vira uma só.
+function juntarFala(base, novo) {
+  base = (base || "").trim(); novo = (novo || "").trim();
+  if (!base) return semDobra(novo); if (!novo) return semDobra(base);
+  const b = sem(base), n = sem(novo);
+  if (n.startsWith(b)) return semDobra(novo);
+  if (b.endsWith(n) || b.includes(n)) return semDobra(base);
+  const pb = base.split(/\s+/), pn = novo.split(/\s+/);
+  for (let k = Math.min(pb.length, pn.length); k >= 2; k--) // maior sobreposição de palavras
+    if (sem(pb.slice(-k).join(" ")) === sem(pn.slice(0, k).join(" "))) return semDobra(pb.concat(pn.slice(k)).join(" "));
+  return semDobra(base + " " + novo);
+}
+function semDobra(t) {
+  const p = t.split(/\s+/);
+  for (let n = Math.floor(p.length / 2); n >= 3; n--) // trecho de 3+ palavras repetido em seguida
+    for (let i = 0; i + 2 * n <= p.length; i++)
+      if (sem(p.slice(i, i + n).join(" ")) === sem(p.slice(i + n, i + 2 * n).join(" "))) return semDobra(p.slice(0, i + n).concat(p.slice(i + 2 * n)).join(" "));
+  return t;
+}
 function iniciarRec() {
   rec = recUnico = recUnico || new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
   rec.onstart = () => { if (!ouvindo) { ouvindo = true; estado("ouvindo"); ligarMedidor(); } armarSilencio(); };
   rec.onresult = e => {
     let fin = "", inter = "";
     for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + " "; else inter += r[0].transcript + " "; }
-    recTxt = (recBase + " " + fin).trim(); recInter = inter.trim();
-    const tudo = (recTxt + " " + recInter).trim();
+    recTxt = juntarFala(recBase, fin); recInter = inter.trim();
+    if (recInter && sem(recTxt).endsWith(sem(recInter))) recInter = "";
+    const tudo = juntarFala(recTxt, recInter);
     $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
     planeta.pulso(.3); armarSilencio();
   };
@@ -1834,7 +1855,7 @@ function iniciarRec() {
   rec.onend = () => {
     // o aparelho encerrou sozinho, mas o André ainda não terminou (a pausa de fim não passou): continua ouvindo
     if (!recParado && ouvindo && !recEnviado && Date.now() - recInicio < FALA_MAX && recReinicios < 120) {
-      recReinicios++; recBase = (recTxt + " " + recInter).trim(); recTxt = recBase; recInter = "";
+      recReinicios++; recBase = juntarFala(recTxt, recInter); recTxt = recBase; recInter = "";
       try { iniciarRec(); return; } catch { /* não deu para religar: envia o que tem */ }
     }
     fimOuvir();
