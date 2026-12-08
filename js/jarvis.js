@@ -741,6 +741,28 @@ function avisoImediato() {
   $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
 }
+// Briefing pedido no meio do dia ("estou mostrando pros amigos, me passa o briefing do bom dia"): com o Claude do Mac
+// ligado, ele entrega o MESMO conteúdo da rotina das 5h, mas conversando, reagindo ao pedido e com humor.
+// Pedido curto ("briefing do dia") ou Mac fora do ar: sai na hora, no formato do bom dia.
+async function briefingConversado(txt) {
+  const base = await bomDiaParceiro();
+  if (sem(txt).split(/\s+/).length < 7 || db.getModo() !== "supabase" || !(await verPonte())) return base;
+  avisoImediato();
+  const pedido = `${txt}\n\nBRIEFING DE HOJE (preparado na rotina das 5h; é exatamente o que você me trouxe no bom dia de hoje). ` +
+    "Entregue esse conteúdo de forma natural, interativa, dinâmica e bem-humorada, como parceiro, reagindo ao que o André disse " +
+    "(se ele estiver te mostrando para alguém, cumprimente os convidados e apresente-se rapidinho antes). Use SÓ os dados abaixo, sem inventar " +
+    "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Sem markdown.\n\n" + base;
+  const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
+  if (r) { conv.noClaude = true; return r; }
+  return base;
+}
+const APRESENTA = "Prazer, pessoal! Eu sou o JARVIS, o assistente pessoal do André. O nome vem do assistente do Tony Stark no Homem de Ferro, " +
+  "e a ideia é a mesma: eu sou o faz-tudo dele. Organizo o dia, trago o bom dia com o tempo, as notícias e o dólar, cuido da agenda e dos e-mails, " +
+  "acompanho a empresa e pesquiso o que ele precisar. Armadura e voo ainda estão no próximo orçamento, mas o resto é comigo!";
+async function apresentacao(txt) {
+  if (db.getModo() === "supabase" && await verPonte()) return cerebro(txt);
+  return APRESENTA;
+}
 async function cerebro(txt) {
   avisoImediato(); // responde na hora ("Boa tarde, André. Já vou verificar…") enquanto consulta o Claude do Mac
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
@@ -865,6 +887,9 @@ function interpretar(txt) {
   if (/(com|colocar|coloca|ligar|ativar|volta[r]?).{0,10}(musica|trilha)/.test(t)) { trilha.definir(true); return "Fechado, André. A trilha volta no próximo bom dia."; }
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
+  // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
+  if (/(briefing|resumo da manha|bom dia completo|(passa|passe|repete|repita|traz|traga|fala|fale)[a-z ]{0,25} bom dia (de hoje|que voce))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
+  if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
   if (cerebroAtivo && t.split(/\s+/).filter(Boolean).length >= 5
     && !/(minhas tarefas|fila de tarefas|meus avisos|notificac|meta de faturamento|briefing|checkup|check-up|historico de conversa|ultima conversa|modo sentinela|contato de emergencia|codigo de)/.test(t)) return cerebro(txt);
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
@@ -889,7 +914,6 @@ function interpretar(txt) {
     saudouAgora = true; return interpretar(sd[1].trim());
   }
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
-  if (/(briefing|resumo da manha|bom dia completo)/.test(t)) return bomDiaParceiro(); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
   if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
   if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return carregarClima(true).then(falaClima).catch(() => falaClima(clima));
@@ -993,7 +1017,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j35";
+const VER_J = "j36";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
