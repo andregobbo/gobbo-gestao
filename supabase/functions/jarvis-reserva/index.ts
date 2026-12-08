@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
   const corpo = await req.json().catch(() => ({}));
   if (corpo.acao === "status") return json({ gemini: !!val("gemini"), chatgpt: !!val("openai") });
 
-  const pergunta = String(corpo.pergunta || "").replace(/^\[(SEXTOU|CEREBRO)\] /g, "").slice(0, 4000).trim();
+  const pergunta = String(corpo.pergunta || "").replace(/^(\[(SEXTOU|CEREBRO|AGENTE:[a-z0-9_-]+)\] )+/, "").slice(0, 4000).trim();
   if (!pergunta) return json({ erro: "sem pergunta" }, 400);
   const sextou = String(corpo.pergunta || "").startsWith("[SEXTOU] ");
   const hist = (Array.isArray(corpo.historico) ? corpo.historico : []).slice(-6)

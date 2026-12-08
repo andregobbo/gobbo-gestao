@@ -375,3 +375,6 @@ html.coacao .medidor b, html.coacao #subEstado, html.coacao #nAl, html.coacao #c
   background: rgba(0, 229, 255, .08); border: 1px solid var(--borda2); border-radius: 14px; padding: 3px 4px 3px 9px; }
 .anexos-sel .ax span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anexos-sel .ax button { border: 0; background: transparent; color: var(--fraco); cursor: pointer; font-size: 13px; padding: 0 4px; }
+
+.agente-chip { cursor: pointer; background: rgba(180, 140, 255, .14); border-color: rgba(180, 140, 255, .5); color: #d9c8ff; font: 600 10px var(--mono); }
+.agente-chip[hidden] { display: none; }

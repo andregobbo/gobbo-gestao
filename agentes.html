@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>JARVIS · Equipe</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/jarvis-192.png">
+  <link rel="apple-touch-icon" href="icons/jarvis-180.png">
+  <link rel="stylesheet" href="css/agentes.css">
+</head>
+<body>
+  <!-- Nenhum dado fica neste arquivo: equipe, relatórios e propostas vêm do Supabase (só sócios) depois do login. -->
+  <header class="topo">
+    <a class="voltar" href="jarvis.html" title="Voltar ao JARVIS">‹ JARVIS</a>
+    <div class="marca"><span class="sigla">EQUIPE</span><span class="sub">AGENTES DO GRUPO GOBBO</span></div>
+    <a class="voltar" href="cerebro.html" title="Cérebro">🧠 Cérebro</a>
+    <span id="estado" class="pill">carregando…</span>
+  </header>
+  <main>
+    <section class="card reuniao">
+      <h3>Reunião da equipe <small id="reuniaoData"></small></h3>
+      <p id="ata" class="ata">—</p>
+      <div class="duas">
+        <div><h4>Metas e andamento</h4><ul id="metas" class="lista"></ul></div>
+        <div><h4>Times</h4><ul id="times" class="lista"></ul></div>
+      </div>
+    </section>
+    <section class="card">
+      <h3>Propostas aguardando seu OK <small id="nProp"></small></h3>
+      <ul id="propostas" class="propostas"></ul>
+    </section>
+    <section class="card">
+      <h3>Organograma</h3>
+      <div id="org" class="org"></div>
+    </section>
+    <section class="card">
+      <h3>Conversa entre os agentes <small>últimos 2 dias</small></h3>
+      <ul id="mensagens" class="mensagens"></ul>
+    </section>
+  </main>
+  <aside id="painel" class="painel" hidden>
+    <button id="fechar" class="fechar" type="button" title="Fechar">×</button>
+    <div id="pTopo"></div>
+    <div class="acoes">
+      <a id="pConversar" class="btn forte" href="#">💬 Conversar</a>
+      <button id="pAtivo" class="btn" type="button"></button>
+    </div>
+    <h4>Missão</h4><p id="pMissao"></p>
+    <details><summary>Formação e embasamento</summary><p id="pBase"></p></details>
+    <h4>Rotina diária</h4><p id="pRotina"></p>
+    <h4>Últimos relatórios</h4><ul id="pRelatorios" class="lista"></ul>
+    <h4>Mensagens</h4><ul id="pMensagens" class="mensagens"></ul>
+  </aside>
+  <script type="module" src="js/agentes.js"></script>
+</body>
+</html>

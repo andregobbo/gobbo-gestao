@@ -292,6 +292,7 @@ function encerrarConversa(aviso = true) {
   if (tinha) salvarConversa(true);
   if (conv.noClaude) fimNoClaude(conv.id); // a conversa vai para o aplicativo Claude (conversas recentes)
   conv = novaConv(); perguntaDoCerebro = false; hist.length = 0; escutarDepois = false; aguardandoMais = false;
+  if (agenteAtivo && !new URLSearchParams(location.search).get("agente")) definirAgente(null, false);
   $("conversa").innerHTML = "";
   if (tinha && aviso) { const el = document.createElement("div"); el.className = "msg sis"; el.textContent = "Conversa encerrada e registrada no Claude. Nova conversa."; $("conversa").appendChild(el); }
 }
@@ -780,6 +781,36 @@ async function configurarVoz(trocar = false) {
     return "Prontinho, André! Essa agora é a minha voz, todo santo dia. Gostou do novo eu?";
   }
 }
+// ---- EQUIPE DE AGENTES: conversa direta com um especialista ("fala com a Helena"), página agentes.html ----
+let equipe = [], agenteAtivo = null;
+const RE_ABRIR_EQUIPE = /^\s*(jarvis[\s,]*)?(abr[ae]|abrir|mostr[ae]|mostrar|ver|ir para|entr[ae] n[ao])\s+(a |o |os |as |minha |meu )?(equipe|agentes|organograma|time|times)\b/;
+async function carregarEquipe() {
+  if (db.getModo() !== "supabase") return;
+  try { const cli = await db.supabase(); const { data } = await cli.from("agentes").select("id,nome,cargo").eq("ativo", true).order("ordem"); equipe = data || []; } catch { /* */ }
+}
+function definirAgente(a, trocarConversa = true) {
+  agenteAtivo = a;
+  const el = $("agenteChip");
+  if (el) { el.hidden = !a; el.textContent = a ? `💬 ${a.nome} · ${a.cargo.split("·")[0].trim()}  ✕` : ""; }
+  if (!trocarConversa) return;
+  // muda de interlocutor: a conversa anterior vai para o app do Claude e começa outra (a tela continua)
+  if (conv.noClaude) fimNoClaude(conv.id);
+  conv = { ...novaConv(), msgs: conv.msgs }; perguntaDoCerebro = false;
+}
+function falarComAgente(t) {
+  if (agenteAtivo && /^\s*(jarvis[\s,]*)?(volta|voltar|volte)\s+(pro|para o|ao)\s+jarvis|sair d[ao] (agente|conversa com)|encerra[r]? (a )?conversa com/.test(t)) {
+    const n = agenteAtivo.nome; definirAgente(null); return `Voltei, André! O ${n} segue no time. O que manda?`;
+  }
+  const m = t.match(/(?:fala|falar|fale|conversa|conversar|converse|chama|chame|chamar|passa|passe|quero falar|me coloca|me coloque)\s+(?:com |pra |para |pro |o |a )*(?:o |a )?([a-z]+)/);
+  if (!m || !equipe.length) return "";
+  const a = equipe.find(x => sem(x.nome).replace(/[^a-z]/g, "").startsWith(m[1]) && m[1].length >= 3 && x.id !== "jarvis");
+  if (!a) return "";
+  definirAgente(a);
+  const resto = t.slice(t.indexOf(m[1]) + m[1].length).replace(/^[\s,.:!?-]*(sobre|que|e)?\s*/, "");
+  if (resto.split(/\s+/).length >= 3) return cerebro(resto);
+  return `${a.nome} na linha, André! ${a.cargo}. Pode mandar a pergunta direto pra ele. Pra voltar, é só dizer "volta pro Jarvis".`;
+}
+
 // ---- CÉREBRO (base de conhecimento) e reserva do Google ----
 // "guarda isso no cérebro" (com texto ou anexos): o Claude lê, destila e guarda em notas ligadas (página cerebro.html).
 const RE_CEREBRO = /((ensin|guard|grav|salv|coloc|adicion|bot|anot|registr|cadastr|aprend)\w*\b.{0,50}\b(no|ao|pro|pra o|para o|dentro do|nesse|neste) (meu )?cerebro|ensinar (algo|isso|uma coisa)? ?(novo )?ao cerebro|^\s*(jarvis[\s,]*)?cerebro[,:]? (aprend|guard|grav|anot))/;
@@ -892,7 +923,7 @@ async function cerebro(txt, extra = {}) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + (agenteAtivo ? `[AGENTE:${agenteAtivo.id}] ` : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
@@ -985,6 +1016,8 @@ function interpretar(txt) {
   }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
+  if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
+  { const ag = falarComAgente(t); if (ag) return ag; }
   if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
   if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
   if (/(ativar|configurar|cadastrar|colar|gravar|trocar|ligar).{0,25}(chatgpt|chat gpt|openai|open ai)|chave do (chatgpt|chat gpt|openai)|reserva do (chatgpt|chat gpt)/.test(t)) return configurarChatGPT();
@@ -1175,7 +1208,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j49";
+const VER_J = "j50";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1578,6 +1611,12 @@ async function iniciar() {
   briefing();
   carregarClima(false).catch(() => {});
   voz.verificar().then(() => voz.preparar(frasesFixas())).catch(() => {});
+  carregarEquipe().then(() => {
+    const q = new URLSearchParams(location.search).get("agente");
+    const a = q && equipe.find(x => x.id === q);
+    if (a) { definirAgente(a); msg(`Conversa direta com ${a.nome}, ${a.cargo}. Pode perguntar, André. Pra voltar, diga "volta pro Jarvis".`, "j"); }
+  });
+  $("agenteChip")?.addEventListener("click", () => { if (agenteAtivo) { const n = agenteAtivo.nome; definirAgente(null); msg(`Voltei, André! O ${n} segue no time.`, "j"); } });
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
   carregarNoticias();
   if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho, outroEmUso }).catch(() => {});

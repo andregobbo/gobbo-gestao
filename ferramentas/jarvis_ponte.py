@@ -566,6 +566,82 @@ def cerebro_guardar(linhas):
     return gravadas
 
 
+# ---- EQUIPE DE AGENTES (public.agentes): especialistas que trabalham todo dia e são consultados nas respostas ----
+_EQUIPE = {"em": 0, "lista": []}
+TEMAS_AGENTES = [
+    ("helena", r"juridic|advog|\blei\b|leis|contrato|processo|trabalhist|antt|rntrc|multa|lgpd|societari|clausula|acao judicial|indeniza|jornada"),
+    ("augusto", r"contab|contador|impost|fiscal|tribut|nota fiscal|\bnf\b|simples nacional|lucro presumido|lucro real|imposto de renda|declara|\bcbs\b|\bibs\b|icms|pis|cofins|dre|balanco"),
+    ("otavio", r"caixa|divida|financ|investiment|lucro|faturament|retirada|emprestim|juros|patrimon|holding"),
+    ("rui", r"frota|caminh|frete|diesel|manuten|consumo|km/l|abasteci|pneu|oficina|seguro do caminh"),
+    ("caio", r"frete|preco do frete|tabela de frete|piso minimo|pedagio|diesel|mercado de transporte|cliente"),
+    ("marta", r"margem|custo por km|recebiment|fechamento da semana|despesa"),
+    ("sofia", r"motorist|acerto|bonus|\brh\b|funcionari|salario|ferias|admiss|demiss"),
+    ("leo", r"skyfit|sky fit|academia|campo limpo|francisco morato|aluno"),
+    ("clara", r"familia|pessoal|minha casa|filh|luisa|henrico|gabriela|escola|imovel|aluguel"),
+    ("bento", r"backup|erro do app|conferenc|dados errad|duplicad|pendencia"),
+]
+
+
+def equipe():
+    if time.time() - _EQUIPE["em"] > 600:
+        try:
+            _EQUIPE["lista"] = api("GET", "/rest/v1/agentes?ativo=eq.true&select=id,nome,cargo,empresa_id,missao,embasamento&order=ordem") or []
+            _EQUIPE["em"] = time.time()
+        except Exception:  # noqa
+            pass
+    return _EQUIPE["lista"]
+
+
+def ultimo_relatorio(aid):
+    try:
+        r = api("GET", f"/rest/v1/agentes_relatorios?agente_id=eq.{aid}&select=data,resumo,alertas&order=criado_em.desc&limit=1")
+        return r[0] if r else None
+    except Exception:  # noqa
+        return None
+
+
+def bloco_especialistas(pergunta, agente_id=None):
+    """Conselho de especialistas: os agentes do assunto entram na resposta (persona + último relatório)."""
+    eq = {a["id"]: a for a in equipe()}
+    if not eq:
+        return ""
+    t = _norm(pergunta)
+    ids = [aid for aid, rx in TEMAS_AGENTES if re.search(rx, t) and aid in eq and aid != agente_id]
+    ids = list(dict.fromkeys(ids))[:3]
+    out = ""
+    if agente_id and agente_id in eq:
+        a = eq[agente_id]
+        rel = ultimo_relatorio(agente_id)
+        out += (f"\n\nMODO ESPECIALISTA (o André abriu uma conversa direta com um agente da equipe): nesta conversa você é {a['nome']}, "
+                f"{a['cargo']}. Missão: {a['missao']}\nEmbasamento: {a.get('embasamento', '')}\nFale em primeira pessoa como esse especialista, com a máxima competência técnica "
+                "da área e o mesmo jeito parceiro e bem-humorado do time do JARVIS. Responda só o que ele perguntou; quando o assunto tocar a área "
+                "de um colega, traga a visão dele (ex.: \"a Helena lembraria que…\").")
+        if rel:
+            out += f"\nSeu último relatório ({rel['data']}): {rel['resumo']}"
+    if ids:
+        out += ("\n\nCONSELHO DE ESPECIALISTAS (a equipe de agentes do André; use para ser o mais assertivo possível): antes de responder, "
+                "considere o que cada especialista abaixo diria, cruze as visões e entregue UMA resposta consolidada e precisa. Cite um deles pelo "
+                "nome só quando agregar (ex.: \"o Augusto, nosso contador, alertaria que…\"). Em tema jurídico ou fiscal sério, diga o que precisa "
+                "ser confirmado com o advogado ou o contador do André. Raciocine com o embasamento de cada um (cite lei, artigo, norma ou autor "
+                "quando der segurança à resposta) e pesquise a versão vigente de normas e números que mudam.")
+        for aid in ids:
+            a, rel = eq[aid], ultimo_relatorio(aid)
+            out += f"\n- {a['nome']} ({a['cargo']}): {a['missao'][:400]}\n  Embasamento: {a.get('embasamento', '')[:1200]}"
+            if rel:
+                out += f"\n  Último relatório ({rel['data']}): {rel['resumo'][:600]}"
+    if re.search(r"agente|equipe|reuniao|ata\b|time\b|times\b|proposta|organograma", t):
+        try:
+            ata = api("GET", "/rest/v1/agentes_reunioes?select=data,ata,times&order=data.desc&limit=1")
+            prop = api("GET", "/rest/v1/agentes_propostas?status=eq.aguardando&select=agente_id,texto,motivo,data&order=criado_em.desc&limit=8")
+            if ata:
+                out += f"\n\nÚLTIMA REUNIÃO DOS AGENTES ({ata[0]['data']}): {ata[0]['ata']}\nTimes: {json.dumps(ata[0]['times'], ensure_ascii=False)[:1500]}"
+            if prop:
+                out += "\nPropostas aguardando o OK do André: " + "; ".join(f"{eq.get(x['agente_id'], {}).get('nome', x['agente_id'])}: {x['texto']}" for x in prop)
+        except Exception:  # noqa
+            pass
+    return out
+
+
 def montar_texto(p, iniciada):
     agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     # a pergunta vem primeiro: vira o título da conversa no aplicativo Claude
@@ -589,6 +665,7 @@ def montar_texto(p, iniciada):
                          for m in (p.get("historico") or [])[-10:])
         if hist:
             texto += f"\n\nConversa até aqui no JARVIS:\n{hist}"
+    texto += bloco_especialistas(p["pergunta"], p.get("_agente"))
     rel = cerebro_relevantes(p["pergunta"])
     if rel:
         texto += ("\n\nDO CÉREBRO (base de conhecimento que o André te ensinou; use se ajudar a responder, sem despejar o resto):\n"
@@ -604,6 +681,9 @@ def tratar(p):
     t0 = time.time()
     if str(p.get("pergunta", "")).startswith("[SEXTOU] "):  # modo sextou (sexta-feira ou pedido do André)
         p["pergunta"] = p["pergunta"][9:]; p["_sextou"] = True
+    m_ag = re.match(r"^\[AGENTE:([a-z0-9_-]{1,30})\] ", str(p.get("pergunta", "")))
+    if m_ag:  # conversa direta com um agente da equipe
+        p["pergunta"] = p["pergunta"][m_ag.end():]; p["_agente"] = m_ag.group(1)
     if str(p.get("pergunta", "")).startswith("[CEREBRO] "):  # "guarda isso no cérebro": ensinar a base de conhecimento
         p["pergunta"] = p["pergunta"][10:]; p["_cerebro"] = True
     cid = p.get("conversa") or p["id"]
