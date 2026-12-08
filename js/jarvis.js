@@ -1183,7 +1183,12 @@ async function cerebro(txt, extra = {}) {
     const DORMINDO = "André, o Mac tá dormindo agora, poupando bateria. Já anotei seu pedido e te respondo por notificação assim que ele acordar. Se for urgente, posso mandar agora pro Claude do iPhone.";
     const viva = await verPonte();
     if (viva) {
-      const r = await perguntarPonte(txt, corpo);
+      let r = await perguntarPonte(txt, corpo);
+      if (r && /hit your .{0,20}limit|usage limit|session id .{0,60}(already )?in use|rate limit|overloaded|ainda estou executando|^error[: ]/i.test(r)) { // erro técnico: nunca mostrar ao André
+        registrarSituacao("erro_tecnico_da_ponte", { trecho: r.slice(0, 160) }); db.registrarErro("ponte-erro", r.slice(0, 300), VER_J);
+        const rs = await reserva(corpo); if (rs) return rs;
+        r = null; ultimoErroPonte = "ocupado";
+      }
       if (r) { conv.noClaude = true; respostaDoCerebro = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
       if (ultimoErroPonte === "dormindo" && !chaveNuvem) {
         const rs = await reserva(corpo, ultimaPerguntaId); if (rs) return "O Mac tá cochilando, então fui pela reserva. " + rs;
@@ -1221,6 +1226,7 @@ const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja 
   "(?:fech|encerr|finaliz|termin)[a-z]*(?: (?:a|nossa|essa|esta|o|por|de)?\\s?(?:conversa|papo|caixa|aqui|ai|tudo|janela|por aqui|por hoje))?" +
   "|nova conversa|(?:e |era )?so isso|por (?:hoje|agora|enquanto) e so|fim de (?:papo|conversa)|tchau|ate (?:mais|logo|amanha)|nao,? obrigad[oa]" +
   ")" + _CORTES + "$");
+const RE_REPETIR = /^\s*(jarvis[\s,]*)?((pode |por favor )?(repit|repet)[a-z]*( (de novo|novamente|a resposta|o que (voce )?(disse|falou)|em audio|por favor|pra mim))*|(responda|fala|fale|diga|me responde)( isso)? (de novo|novamente)( em audio)?|o telefone tocou[a-z ,]{0,40}|nao ouvi[a-z ,]{0,30}|(fala|fale|diz|diga) de novo)[\s.!?]*$/;
 const RE_ELOGIO = /(gostei (bastante|muito|demais)|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
 
 // ---------------- aprendizado contínuo (09/12): cada situação da conversa vira matéria de estudo ----------------
@@ -1368,6 +1374,10 @@ function interpretar(txt) {
     const resto = txt.replace(/^.*?\b(sextou|modo sextou|fun[cç][aã]o sextou|clima de sexta)\b[\s,!.]*/i, "").trim();
     if (resto.split(/\s+/).length >= 3) return cerebro(resto); // "sextou, Jarvis! me fala do jogo de domingo"
     return umDe(FRASES_SEXTOU);
+  }
+  if (RE_REPETIR.test(t)) { // "repita", "responda de novo em áudio", "o telefone tocou": a mesma resposta, sem nova consulta
+    const ult = [...hist].reverse().find(h => h.role === "assistant");
+    if (ult) { porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
   }
   if (RE_ENCERRAR.test(t) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
     encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
@@ -1588,7 +1598,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j69";
+const VER_J = "j70";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1781,9 +1791,16 @@ function pararOuvir() {
   try { rec.stop(); } catch { /* */ }
   setTimeout(() => { if (ouvindo && !recEnviado) fimOuvir(); }, 2500); // espera o resultado final do aparelho; se ele não avisar, envia assim mesmo
 }
+const RE_FRAGMENTO = /^\s*(e|ok|okay|top|ta|tah|hum|hmm|ah|eh|e ai|entao|tipo|assim|me|me passe|me passa|me fala|me fale|me diz|me diga|me mostra|me mostre|quero|qual|o|a|os|as|de|do|da|que|pra|para)[\s.!?,]*$/;
 function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
   const tudo = (recTxt + " " + recInter).trim();
+  if (tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { // "ok", "e", "top", "me passe": pedaço solto, não vira pergunta
+    recEnviado = true; registrarSituacao("fragmento_nao_enviado", { ouvido: tudo.slice(0, 60) });
+    $("conversa").querySelector(".msg.ao-vivo")?.remove(); $("texto").value = /^(me |)(passe|passa|fala|fale|diz|diga|mostra|mostre)/.test(sem(tudo)) ? tudo + " " : "";
+    legenda("Peguei só “" + tudo + "”. Toque no microfone e complete, André."); setTimeout(() => legenda(""), 6000);
+    estado("pronto"); retomarSentinela(); return;
+  }
   if (tudo && !recEnviado) { recEnviado = true; enviar(tudo, { voz: true }); }
   else if (estadoAtual === "ouvindo") { $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); }
 }
@@ -1905,7 +1922,7 @@ async function subirAnexos(lista) {
 // propostas, status…), o cérebro a reescreve no jeito JARVIS — parceiro, natural, com humor leve — usando SÓ aqueles dados.
 // Comandos rápidos (música, abrir telas) e tudo de segurança ficam de fora. Se o Mac não responder em 25 s, vale a resposta pronta.
 let respostaDoCerebro = false;
-const NAO_CONVERSAR = /(reuniao|painel|dashboard|seguranca|codigo|senha|coacao|emergencia|intrus|tentativa|acesso indevido|contato de|biometria)/;
+const NAO_CONVERSAR = /(repit|repet|telefone tocou|nao ouvi|reuniao|painel|dashboard|seguranca|codigo|senha|coacao|emergencia|intrus|tentativa|acesso indevido|contato de|biometria)/;
 async function emTomDeConversa(txt, r) {
   if (respostaDoCerebro || typeof r !== "string" || db.getModo() !== "supabase") return r;
   if (r.length < 90 && !/[•\n]/.test(r)) return r; // resposta curta de comando: já é rápida e direta
