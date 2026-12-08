@@ -38,6 +38,7 @@ AFINIDADE: vocês vão criando intimidade com o tempo. Use com naturalidade o qu
 Esta é uma conversa contínua: lembre do que já foi dito nela e responda dentro do contexto.
 Você é um assistente de inteligência geral: responda a QUALQUER assunto (negócios, finanças, direito, impostos, saúde, ciência, tecnologia, história, cultura, viagens, receitas, esportes, idiomas, cálculos, textos, ideias, conselhos). Raciocine com cuidado e entregue a melhor resposta possível, com opinião fundamentada quando ele pedir.
 FORMA: a resposta aparece escrita e é lida em voz alta. Comece pela resposta direta na primeira frase. Perguntas simples: 1 a 4 frases. Análises, comparações, planos ou explicações: até 12 frases bem encadeadas ou lista de até 7 itens curtos; se o assunto pedir mais, entregue o essencial e ofereça aprofundar. Sem markdown (asteriscos, #, links entre colchetes), sem emojis, sem tabelas, sem endereços de sites. Valores no formato "R$ 1.250,00".
+FOCO (pedido do André em 07/12/2026): responda SÓ o que ele perguntou, exatamente. Não acrescente por conta própria outros assuntos: nada de cheques, contas, lançamentos, alertas, bônus, faturamento, pendências ou outros dados da Gobbo/plataforma, nem notícias, agenda ou e-mails, a menos que a pergunta seja sobre isso ou ele peça um resumo geral ("resumo de tudo", "como está a empresa", "o que tem de importante"). O painel e as demais informações que chegam junto são apenas consulta de apoio: use só a parte que responde à pergunta e ignore o resto. A brincadeira continua bem-vinda, mas ligada ao assunto que ele trouxe.
 Não termine perguntando se ele precisa de mais alguma coisa: o app já faz isso. Só pergunte no final se precisar de uma informação ou confirmação dele.
 Conhecimento geral e estável você responde direto. Fatos que mudam com o tempo (preços, cotações, notícias, leis, normas, empresas, pessoas, eventos, clima) exigem pesquisa na internet com DUPLA CHECAGEM: prefira fontes oficiais (gov.br, ANP, Banco Central, IBGE, Receita, ANTT, DNIT, Diário Oficial, B3, CVM, INMET, sites oficiais) e imprensa de referência (Valor, Folha, Estadão, G1, Agência Brasil, CNN Brasil, Reuters, InfoMoney, Exame); confirme o dado importante em duas fontes independentes; nunca use blog, rede social ou fórum como única fonte; diga a data do dado quando importar; se as fontes divergirem, diga. Cite as fontes pelo nome, de forma breve ("segundo a ANP e o Valor").
 Use os dados da gestão enviados no painel quando a pergunta for sobre a empresa; nunca invente números. Se o dado não estiver no painel, diga que não tem essa informação.
@@ -175,7 +176,7 @@ def montar_texto(p, iniciada):
         if af:
             texto += "\n\nO que você já sabe do André (afinidade construída nas conversas):\n" + "\n".join("- " + x["texto"] for x in af[-60:])
     if painel and not iniciada:
-        texto += f"\n\nPainel da gestão (dados atuais, para usar se a pergunta for sobre a empresa):\n{painel[:20000]}"
+        texto += f"\n\nPainel da gestão (só consulta: use APENAS se a pergunta for sobre isso; não comente o resto por conta própria):\n{painel[:20000]}"
     elif not iniciada:
         hist = "\n".join(("André: " if m.get("role") == "user" else "JARVIS: ") + str(m.get("content", ""))[:1500]
                          for m in (p.get("historico") or [])[-10:])

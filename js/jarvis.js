@@ -577,8 +577,7 @@ async function bomDiaParceiro() {
   else if (!b) { const e2 = falaEmails(true); if (e2) partes.push(e2); }
   const lb = lista(b?.lembretes, 3);
   if (lb.length) partes.push("E já te lembrando: " + lb.map(l => `${l.quando}, ${l.titulo}`).join("; ") + ".");
-  const probl = agentes().filter(a => a.nivel !== "ok");
-  if (probl.length) partes.push(`Na Gobbo, ${probl.length === 1 ? "uma área pede" : probl.length + " áreas pedem"} atenção: ${probl.map(a => a.nome).join(", ")}.`);
+  // a gestão da Gobbo só entra se o André perguntar (pedido de 07/12: responder só o que ele pediu)
   partes.push(b?.fecho || "Bora organizar o dia? O que manda primeiro?");
   return partes.join("\n\n");
 }
@@ -890,14 +889,13 @@ function interpretar(txt) {
     saudouAgora = true; return interpretar(sd[1].trim());
   }
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
-  if (/(briefing do dia|resumo da manha)/.test(t)) return bomDia(true);
+  if (/(briefing|resumo da manha|bom dia completo)/.test(t)) return bomDiaParceiro(); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
   if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
   if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return carregarClima(true).then(falaClima).catch(() => falaClima(clima));
   if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
     const it = n.flatMap(x => x.itens.slice(0, 2).map(i => i.titulo)); return it.length ? "Manchetes de hoje:\n" + it.slice(0, 8).map(x => "• " + x).join("\n") : "Não consegui buscar as notícias agora."; });
   if (/(checkup|check-up|varredura|diagnostico|verifica tudo|verificar tudo)/.test(t)) return checkup();
-  if (/(briefing)/.test(t)) { briefing(); return resumoGeral(); }
   const temas = [
     [/(alerta|aviso|problema)/, () => { const al = C.alertas(D()); return al.length ? `${al.length} alerta(s). ` + al.slice(0, 5).map(a => a.texto).join(". ") + "." : "Nenhum alerta no momento."; }],
     [/(frete|fatura|faturou|faturamos|margem|lucro|receita|resultado do mes)/, () => { const r = C.resumoMes(D(), ym);
@@ -995,7 +993,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j34";
+const VER_J = "j35";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
@@ -1091,12 +1089,17 @@ function desligarMedidor() {
 
 // Microfone como no WhatsApp: tocar e soltar → ouve e para sozinho quando você termina de falar (ou toque de novo);
 // segurar → ouve enquanto estiver segurando e, ao soltar, envia na hora.
+// Pausa para dar a fala por encerrada: 2,6 s depois de ele falar algo (antes 1,5 s cortava no meio da frase).
+// O iPhone às vezes desliga o reconhecimento sozinho numa pausa: aí religamos e continuamos juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
+let recBase = "", recParado = false, recReinicios = 0;
+const PAUSA_FIM = 2600;
 function armarSilencio() {
   clearTimeout(recSilencio);
-  if (!recSegurando) recSilencio = setTimeout(pararOuvir, (recTxt || recInter) ? 1500 : 7000);
+  if (!recSegurando) recSilencio = setTimeout(pararOuvir, (recTxt || recInter) ? PAUSA_FIM : 7000);
 }
 function pararOuvir() {
+  recParado = true;
   clearTimeout(recSilencio);
   if (!rec || !ouvindo) return;
   try { rec.stop(); } catch { /* */ }
@@ -1115,19 +1118,30 @@ function ouvir(op = {}) {
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
   recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
+  recBase = ""; recParado = false; recReinicios = 0;
+  iniciarRec();
+}
+function iniciarRec() {
   rec = new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-  rec.onstart = () => { ouvindo = true; estado("ouvindo"); ligarMedidor(); armarSilencio(); };
+  rec.onstart = () => { if (!ouvindo) { ouvindo = true; estado("ouvindo"); ligarMedidor(); } armarSilencio(); };
   rec.onresult = e => {
     let fin = "", inter = "";
     for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + " "; else inter += r[0].transcript + " "; }
-    recTxt = fin.trim(); recInter = inter.trim();
+    recTxt = (recBase + " " + fin).trim(); recInter = inter.trim();
     const tudo = (recTxt + " " + recInter).trim();
     $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
     planeta.pulso(.3); armarSilencio();
   };
-  rec.onerror = e => { if (e.error === "not-allowed") responder("Preciso de permissão do microfone para ouvir você."); };
-  rec.onend = () => fimOuvir();
-  rec.start();
+  rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; responder("Preciso de permissão do microfone para ouvir você."); } };
+  rec.onend = () => {
+    // o aparelho encerrou sozinho, mas o André ainda não terminou (a pausa de fim não passou): continua ouvindo
+    if (!recParado && ouvindo && !recEnviado && recReinicios < 12) {
+      recReinicios++; recBase = (recTxt + " " + recInter).trim(); recTxt = recBase; recInter = "";
+      try { iniciarRec(); return; } catch { /* não deu para religar: envia o que tem */ }
+    }
+    fimOuvir();
+  };
+  try { rec.start(); } catch { fimOuvir(); }
 }
 
 // ---------------- modo sentinela: fica ouvindo e responde quando ouve "Jarvis" ----------------
