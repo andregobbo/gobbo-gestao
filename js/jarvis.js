@@ -448,11 +448,33 @@ async function nomeDoLugar(p) {
   } catch { return "onde você está"; }
 }
 async function previsao(loc) {
-  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=1`;
+  // clima completo (Open-Meteo, gratuito, sem chave): sensação, janela de chuva hora a hora, UV, rajadas, nascer e pôr do sol
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}`
+    + `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m`
+    + `&hourly=precipitation_probability,temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code,uv_index_max,wind_gusts_10m_max,sunrise,sunset`
+    + `&timezone=auto&forecast_days=1`;
   const j = await (await fetch(u)).json();
-  return { local: loc.nome, temp: Math.round(j.current.temperature_2m), cod: j.current.weather_code, vento: Math.round(j.current.wind_speed_10m),
-    umid: j.current.relative_humidity_2m, max: Math.round(j.daily.temperature_2m_max[0]), min: Math.round(j.daily.temperature_2m_min[0]),
-    chuva: j.daily.precipitation_probability_max[0], codDia: j.daily.weather_code[0] };
+  const d = j.daily || {}, hr = j.hourly || {};
+  // janela de chuva: horas de hoje (a partir de agora) com chance >= 50%
+  const agoraH = new Date().getHours(), horasChuva = [];
+  (hr.time || []).forEach((t, i) => { const hh = +t.slice(11, 13); if (hh >= agoraH && (hr.precipitation_probability?.[i] ?? 0) >= 50) horasChuva.push(hh); });
+  return { local: loc.nome, temp: Math.round(j.current.temperature_2m), sens: Math.round(j.current.apparent_temperature ?? j.current.temperature_2m),
+    cod: j.current.weather_code, vento: Math.round(j.current.wind_speed_10m), umid: j.current.relative_humidity_2m,
+    max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]), chuva: d.precipitation_probability_max[0], codDia: d.weather_code[0],
+    mm: d.precipitation_sum?.[0] ?? 0, uv: Math.round(d.uv_index_max?.[0] ?? 0), rajada: Math.round(d.wind_gusts_10m_max?.[0] ?? 0),
+    nasce: (d.sunrise?.[0] || "").slice(11, 16), poe: (d.sunset?.[0] || "").slice(11, 16),
+    janela: horasChuva.length ? [horasChuva[0], horasChuva[horasChuva.length - 1] + 1] : null };
+}
+// toque de mordomo: o que o clima pede hoje (guarda-chuva, protetor, agasalho, água)
+function dicaClima(c) {
+  const d = [];
+  if (c.janela) d.push(`leva o guarda-chuva: chuva mais provável entre ${c.janela[0]}h e ${c.janela[1]}h`);
+  else if (c.chuva >= 40) d.push("deixa um guarda-chuva no carro, só por garantia");
+  if (c.uv >= 8) d.push(`índice UV ${c.uv}, bem alto: protetor solar e óculos`);
+  if (c.min <= 14) d.push("começa friozinho, vale um agasalho");
+  if (c.max >= 32) d.push("calor forte, capricha na água");
+  if (c.rajada >= 50) d.push(`rajadas de até ${c.rajada} km/h, atenção na estrada com carga alta`);
+  return d.length ? " " + d.slice(0, 2).join("; ").replace(/^./, x => x.toUpperCase()) + "." : "";
 }
 /** Sempre Americana-SP; se a localização do aparelho estiver a mais de 25 km, também o clima de onde o André está. */
 async function carregarClima(pedirPosicao = false) {
@@ -463,15 +485,99 @@ async function carregarClima(pedirPosicao = false) {
     if (km(CASA, pos) > LONGE_KM) { const nome = await nomeDoLugar(pos); climaAqui = await previsao({ ...pos, nome }); }
   }
   const quadro = c => `<span class="temp">${c.temp}°</span><span class="det"><b>${esc(TEMPO[c.cod] || "—")}</b>
-    <span>máx ${c.max}° · mín ${c.min}°</span><span>chuva ${c.chuva}% · vento ${c.vento} km/h</span></span>`;
+    <span>máx ${c.max}° · mín ${c.min}°</span><span>chuva ${c.chuva}%${c.janela ? ` (${c.janela[0]}h–${c.janela[1]}h)` : ""} · vento ${c.vento} km/h</span><span>UV ${c.uv} · sol ${c.nasce}–${c.poe}</span></span>`;
   $("climaLocal").textContent = climaAqui ? climaAqui.local : "Americana – SP";
   $("wClima").innerHTML = climaAqui ? quadro(climaAqui) + `<span class="det" style="opacity:.75">Americana: ${clima.temp}° · ${esc(TEMPO[clima.cod] || "")}</span>` : quadro(clima);
   return clima;
 }
-const fala1 = c => `${c.temp} graus agora, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva`;
+const fala1 = c => `${c.temp} graus agora${Math.abs((c.sens ?? c.temp) - c.temp) >= 3 ? `, sensação de ${c.sens}` : ""}, ${TEMPO[c.cod] || ""}; máxima de ${c.max} e mínima de ${c.min}, com ${c.chuva}% de chance de chuva`;
 const falaClima = c => !c ? "Não consegui obter o clima agora, André."
-  : climaAqui ? `Em Americana: ${fala1(clima)}. E em ${climaAqui.local}, onde você está agora: ${fala1(climaAqui)}.`
-  : `Em Americana: ${fala1(c)}.`;
+  : climaAqui ? `Em Americana: ${fala1(clima)}. E em ${climaAqui.local}, onde você está agora: ${fala1(climaAqui)}.${dicaClima(climaAqui)}`
+  : `Em Americana: ${fala1(c)}.${dicaClima(c)}`;
+
+// ---------------- Apple Saúde (Atalho do iPhone → função jarvis-saude → notas_internas 'jarvis_corpo') ----------------
+// O token é gerado AQUI no aparelho; o servidor só guarda o hash. Aparece uma única vez, na tela do André, para colar no Atalho.
+const URL_SAUDE = "https://uafyxzseyyevvdwnctfm.supabase.co/functions/v1/jarvis-saude";
+const RE_LIGAR_SAUDE = /(ligar|conectar|configurar|ativar|integrar|vincular).{0,15}(apple )?(saude|health)\b/;
+const RE_CORPO = /\b(como (eu )?dormi|meu sono|quanto (eu )?dormi|meus passos|quantos passos|minha saude|meus dados de saude|batimentos?)\b/;
+async function ligarSaude() {
+  if (db.getModo() !== "supabase") return "André, o Apple Saúde só conecta com o login real.";
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const cli = await db.supabase();
+  const { data, error } = await cli.rpc("jarvis_definir_token_saude", { hash });
+  if (error || data !== "ok") return "André, não consegui preparar a ligação com o Apple Saúde agora (" + (error?.message || data) + ").";
+  await new Promise(res => {
+    const el = document.createElement("div"); el.className = "cofre";
+    el.innerHTML = `<div class="cofre-box" style="max-height:88vh;overflow:auto"><div class="cofre-tit">◈ Ligar o Apple Saúde ao JARVIS</div>
+      <div class="cofre-sub">No iPhone, app <b>Atalhos</b> → <b>Automação</b> → <b>+</b> → <b>Hora do Dia</b>: <b>04:50</b>, <b>Diariamente</b>, <b>Executar Imediatamente</b>. Depois adicione estas ações:<br><br>
+      <b>1. Sono:</b> “Buscar Amostras de Saúde” → Tipo <b>Análise do Sono</b>, Data de Início <b>está nos últimos 1 dia</b>, Valor <b>não é Em Cama</b> e <b>não é Acordado</b>. Em seguida “Obter Detalhes das Amostras de Saúde” → <b>Duração</b>, e “Calcular Estatísticas” → <b>Soma</b>. Renomeie a variável para <b>Sono</b>.<br>
+      <b>2. Passos:</b> “Buscar Amostras de Saúde” → Tipo <b>Passos</b>, Data de Início <b>está ontem</b>; “Calcular Estatísticas” → <b>Soma</b>. Variável <b>Passos</b>.<br>
+      <b>3. Coração:</b> “Buscar Amostras de Saúde” → Tipo <b>Frequência Cardíaca em Repouso</b>, ordenar pela <b>mais recente</b>, Limite <b>1</b>. Variável <b>FC</b>.<br>
+      <b>4. Enviar:</b> “Obter Conteúdo do URL” → URL abaixo, Método <b>POST</b>, Cabeçalho <b>x-jarvis-saude</b> = o token abaixo, Corpo <b>JSON</b> com <b>sono</b> = Sono, <b>passos</b> = Passos, <b>fc_repouso</b> = FC.<br><br>
+      Na primeira vez o iPhone pede para permitir o acesso à Saúde: toque em Permitir.</div>
+      <div class="cofre-sub"><b>URL</b></div><input readonly value="${URL_SAUDE}">
+      <div class="cofre-sub"><b>Token pessoal</b> (só aparece agora; não compartilhe)</div><input readonly class="tk" value="${token}">
+      <div class="cofre-acoes"><button type="button" class="trava-link cp-url">copiar URL</button><button type="button" class="trava-link cp-tk">copiar token</button><button type="button" class="trava-btn ok">Pronto</button></div></div>`;
+    document.body.appendChild(el);
+    const copiar = (v, b) => navigator.clipboard?.writeText(v).then(() => { b.textContent = "copiado ✓"; }).catch(() => {});
+    el.querySelector(".cp-url").onclick = e => copiar(URL_SAUDE, e.target);
+    el.querySelector(".cp-tk").onclick = e => copiar(token, e.target);
+    el.querySelector(".ok").onclick = () => { el.querySelector(".tk").value = ""; el.remove(); res(); };
+  });
+  return "Fechado, André! Quando o Atalho rodar, eu passo a cuidar do seu sono, dos passos e do coração no bom dia. Se um dia quiser trocar o token, é só pedir “ligar Apple Saúde” de novo.";
+}
+async function dadosCorpo() {
+  try {
+    const cli = await db.supabase();
+    const { data } = await Promise.race([cli.from("notas_internas").select("texto").eq("chave", "jarvis_corpo").maybeSingle(), new Promise(r => setTimeout(() => r({}), 2000))]);
+    return JSON.parse(data?.texto || "[]");
+  } catch { return []; }
+}
+const hm = h => { const t = Math.round(h * 60); return `${Math.floor(t / 60)}h${String(t % 60).padStart(2, "0")}`; };
+// toque de mordomo sobre o corpo: sono, passos e coração, comparando com a média da semana
+async function falaCorpo(completo = false) {
+  const l = await dadosCorpo(), d = l.find(x => x.data === hoje());
+  if (!d) return completo ? "Ainda não recebi seus dados do Apple Saúde hoje, André. Se ainda não ligou, diga “ligar Apple Saúde” que eu te mostro o passo a passo." : "";
+  const sem7 = l.filter(x => x.data !== d.data).slice(-7), media = k => { const v = sem7.map(x => x[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const f = [];
+  if (d.sono_h != null) f.push(`você dormiu ${hm(d.sono_h)}` + (d.sono_h < 6 ? ", pouco; hoje vale pegar leve no café da tarde e tentar deitar mais cedo" : d.sono_h >= 7.5 ? ", noite de rei" : ""));
+  if (d.passos != null) { const m = media("passos"); f.push(`ontem foram ${d.passos.toLocaleString("pt-BR")} passos` + (m && d.passos < m * 0.7 ? `, abaixo da sua média de ${Math.round(m).toLocaleString("pt-BR")}; que tal uma caminhada curta hoje?` : d.passos >= 10000 ? ", meta batida com folga" : "")); }
+  if (d.fc_repouso != null && completo) { const m = media("fc_repouso"); f.push(`coração em repouso a ${d.fc_repouso} batimentos` + (m && d.fc_repouso > m + 6 ? `, um pouco acima do seu normal (${Math.round(m)}); pode ser cansaço, fica de olho` : "")); }
+  return f.length ? "No seu corpo: " + f.join("; ") + "." : "";
+}
+
+// ---------------- Spotify: a playlist do André (link guardado em notas_internas 'jarvis_spotify') ----------------
+const RE_SPOTIFY_CONF = /(configurar|configura|trocar|troca|definir|mudar|ligar|conectar).{0,20}(spotify|playlist)/;
+const RE_SPOTIFY_TOCA = /\b(toca|toque|tocar|solta|solte|soltar|coloca|coloque|bota|bote|abre|abra|play)\b.{0,25}\b(spotify|playlist|minhas? musicas?|um som|som pra mim|uma musica)\b/;
+async function spotifyLink() {
+  let l = localStorage.getItem("jarvis_spotify") || "";
+  if (!l && db.getModo() === "supabase") try {
+    const cli = await db.supabase();
+    const { data } = await cli.from("notas_internas").select("texto").eq("chave", "jarvis_spotify").maybeSingle();
+    l = data?.texto || ""; if (l) localStorage.setItem("jarvis_spotify", l);
+  } catch { /* */ }
+  return l;
+}
+async function configurarSpotify() {
+  const v = await pedirChave({ tit: "◈ Sua playlist do Spotify", ph: "https://open.spotify.com/playlist/…",
+    sub: "No Spotify, abra a playlist que você quer para o dia → <b>…</b> → <b>Compartilhar</b> → <b>Copiar link</b> e cole aqui. Pode ser playlist, álbum ou artista." });
+  if (!v) return "Tudo bem, André. Deixei a música como estava.";
+  const m = v.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|artist|track)\/([A-Za-z0-9]+)/);
+  if (!m) return "André, esse link não parece do Spotify. Ele começa com open.spotify.com. Nada foi gravado.";
+  const link = `https://open.spotify.com/${m[1]}/${m[2]}`;
+  localStorage.setItem("jarvis_spotify", link);
+  if (db.getModo() === "supabase") try { await db.salvarMuitos("notas_internas", [{ chave: "jarvis_spotify", texto: link, atualizado_em: new Date().toISOString() }], "chave"); } catch { /* */ }
+  return "Fechado, André! Playlist guardada. É só dizer “Jarvis, solta o som” que eu abro ela no Spotify.";
+}
+async function tocarSpotify(t) {
+  const busca = t.match(/\b(?:toca|toque|tocar|coloca|coloque|bota|bote|solta|solte)\s+(.+?)\s+no spotify\b/);
+  const alvo = busca && !/^(minha|a minha|uma|um som|musica)/.test(busca[1]) ? "https://open.spotify.com/search/" + encodeURIComponent(busca[1]) : await spotifyLink();
+  if (!alvo) return configurarSpotify();
+  setTimeout(() => { location.href = alvo; }, 1600);
+  return busca && alvo.includes("/search/") ? `Bora! Abrindo “${busca[1]}” no Spotify.` : umDe(["Solta o som! Abrindo sua playlist no Spotify.", "Trilha sonora do dia saindo, André!", "Música na área. Abrindo o Spotify."]);
+}
 
 // ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
 let noticias = null;
@@ -605,7 +711,9 @@ async function bomDiaParceiro() {
   briefing();
   const abre = b?.abertura || (periodo() === "manha" ? "Tudo pronto por aqui pra começar o dia." : "Bom te ver por aqui.");
   const fc = falaClima(c);
+  const corpo = await falaCorpo().catch(() => "");
   const partes = [`${saudacao()}, André! ${abre}`, "Vamos lá fora. " + fc];
+  if (corpo) partes.push(corpo);
   const lista = (l, n) => (Array.isArray(l) ? l : []).slice(0, n);
   const nots = lista(b?.noticias, 3);
   const dolar = usd || b?.dolar || "";
@@ -1135,6 +1243,10 @@ function interpretar(txt) {
   if (tf) return novaTarefa(/melhoria/i.test(tf[1]) ? "melhoria" : "tarefa", tf[2]);
   if (/(tentativa|intrus|acesso indevido|quem tentou)/.test(t)) return tentativasAcesso();
   if (/(ativar|configurar|ligar|trocar|atualizar).{0,12}(cerebro|chave da anthropic|chave do claude)/.test(t)) return configurarCerebro();
+  if (RE_LIGAR_SAUDE.test(t)) return ligarSaude();
+  if (RE_CORPO.test(t)) return falaCorpo(true);
+  if (RE_SPOTIFY_CONF.test(t)) return configurarSpotify();
+  if (RE_SPOTIFY_TOCA.test(t)) return tocarSpotify(t);
   if (/(sem|tirar|tira|desligar|desativar).{0,10}(musica|trilha)/.test(t)) { trilha.definir(false); return "Beleza, André. Bom dia sem música a partir de agora."; }
   if (/(com|colocar|coloca|ligar|ativar|volta[r]?).{0,10}(musica|trilha)/.test(t)) { trilha.definir(true); return "Fechado, André. A trilha volta no próximo bom dia."; }
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
@@ -1284,7 +1396,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j52";
+const VER_J = "j53";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",

@@ -202,13 +202,36 @@ export async function sessaoAtual() {
   const { data } = await cli.auth.getSession();
   return data.session;
 }
+// Proteção contra senhas vazadas (a mesma base que o Supabase Pro usa: HaveIBeenPwned "Pwned Passwords").
+// A senha NUNCA sai do aparelho: só os 5 primeiros caracteres do hash SHA-1 vão para a consulta (anonimato k),
+// e a comparação do resto acontece aqui. Devolve quantas vezes a senha já apareceu em vazamentos (0 = limpa).
+export async function senhaVazada(senha) {
+  try {
+    const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(senha));
+    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const r = await fetch("https://api.pwnedpasswords.com/range/" + hex.slice(0, 5), { headers: { "Add-Padding": "true" } });
+    if (!r.ok) return 0;
+    const linha = (await r.text()).split("\n").find(l => l.startsWith(hex.slice(5)));
+    return linha ? +linha.split(":")[1] || 0 : 0;
+  } catch { return 0; } // sem rede: não bloqueia o acesso
+}
+const MSG_VAZADA = n => `Essa senha já apareceu em ${n.toLocaleString("pt-BR")} vazamento(s) na internet. Por segurança, escolha outra.`;
 export async function entrar(email, senha) {
   const cli = await supabase();
   const { error } = await cli.auth.signInWithPassword({ email, password: senha });
   if (error) throw new Error(error.message);
+  // entrou: confere em segundo plano se a senha atual já vazou; se sim, o JARVIS avisa (sem nunca guardar a senha)
+  senhaVazada(senha).then(async n => {
+    if (!n || localStorage.getItem("gobbo_aviso_senha") === new Date().toISOString().slice(0, 10)) return;
+    localStorage.setItem("gobbo_aviso_senha", new Date().toISOString().slice(0, 10));
+    try { await cli.from("jarvis_avisos").insert({ origem: "seguranca", titulo: "Segurança · troque sua senha", urgente: true,
+      texto: `André, a senha que você usa no Gobbo Gestão já apareceu em ${n.toLocaleString("pt-BR")} vazamento(s) públicos na internet. Troque por uma senha nova e única: na tela de login, toque em “Esqueci a senha”.` }); } catch { /* */ }
+  });
 }
 export async function cadastrar(nome, email, senha) {
   const cli = await supabase();
+  const vaz = await senhaVazada(senha);
+  if (vaz) throw new Error(MSG_VAZADA(vaz));
   const { data, error } = await cli.auth.signUp({ email, password: senha, options: { data: { nome } } });
   if (error) throw new Error(error.message);
   return data;
@@ -224,6 +247,8 @@ export async function recuperarSenha(email) {
 }
 export async function trocarSenha(nova) {
   const cli = await supabase();
+  const vaz = await senhaVazada(nova);
+  if (vaz) throw new Error(MSG_VAZADA(vaz));
   const { error } = await cli.auth.updateUser({ password: nova });
   if (error) throw new Error(error.message);
 }
