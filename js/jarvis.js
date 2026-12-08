@@ -1223,6 +1223,30 @@ const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja 
   ")" + _CORTES + "$");
 const RE_ELOGIO = /(gostei (bastante|muito|demais)|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
 
+// ---------------- aprendizado contínuo (09/12): cada situação da conversa vira matéria de estudo ----------------
+// O app anota o que aconteceu (interrupções, correções, elogios, repetições, fala cortada…) em notas_internas
+// "jarvis_situacoes" (só sócios). Toda noite a rotina "JARVIS – Aprendizado" estuda o dia, grava lições em
+// "jarvis_licoes" (a ponte manda ao Claude em toda conversa) e põe na fila o que precisar de ajuste no app.
+const CHAVE_SIT = "jarvis_situacoes";
+let filaSit = Promise.resolve();
+function registrarSituacao(tipo, detalhe = {}) {
+  if (db.getModo() !== "supabase") return;
+  filaSit = filaSit.then(async () => {
+    const nota = D().notas_internas?.find(x => x.chave === CHAVE_SIT);
+    let lista = []; try { lista = JSON.parse(nota?.texto || "[]"); } catch { /* */ }
+    lista.push({ em: new Date().toISOString(), tipo, aparelho: trava.aparelho(), versao: VER_J, ...detalhe });
+    await db.salvarMuitos("notas_internas", [{ chave: CHAVE_SIT, texto: JSON.stringify(lista.slice(-200)), atualizado_em: new Date().toISOString() }], "chave");
+  }).catch(() => {});
+}
+
+function oQueAprendi() {
+  const ler = k => { try { return JSON.parse(D().notas_internas?.find(x => x.chave === k)?.texto || "null"); } catch { return null; } };
+  const ult = ler("jarvis_aprendizado_ultimo"), lic = ler("jarvis_licoes") || [];
+  const partes = [];
+  if (ult?.destaque) partes.push(`No último estudo${ult.em ? " (" + C.dataBR(String(ult.em).slice(0, 10)) + ")" : ""}: ${ult.destaque}`);
+  if (lic.length) partes.push(`Hoje eu sigo ${lic.length} lição(ões) tiradas das nossas conversas. As mais recentes:\n` + lic.slice(-4).map(x => "• " + x.texto).join("\n"));
+  return partes.length ? "André, " + partes.join("\n\n") : "André, ainda tô juntando as situações das nossas conversas. Toda noite eu estudo o dia e transformo em lições.";
+}
 // ---------------- painel gerado na hora (09/12): "Jarvis, monta um painel de …" ----------------
 // O Claude devolve os números em linhas CARD; o app desenha os cartões na conversa e fala só o comentário.
 const RE_PAINEL = /\b(mont|cri|ger|faz|fac|mostr|abr)[a-z]*\b[a-z ]{0,20}\b(painel|dashboard|quadro de numeros|quadro resumo)\b/;
@@ -1351,7 +1375,12 @@ function interpretar(txt) {
   }
   if (RE_ELOGIO.test(t) && !RE_ESTILO.test(t) && hist.length) { // elogio: registra a resposta como referência e segue a conversa normal
     guardarEstilo("elogio: " + txt).catch(() => {});
+    registrarSituacao("elogio", { fala: txt.slice(0, 300), resposta_elogiada: String(hist[hist.length - 1]?.content || "").slice(0, 400) });
   }
+  { const ant = hist.filter(h => h.role === "user").slice(-3).map(h => sem(String(h.content))); const ws = palavras(txt);
+    const rep = ws.length >= 2 && ant.find(a => ws.filter(w => a.includes(w)).length / ws.length >= 0.7);
+    if (rep) registrarSituacao("pedido_repetido", { fala: txt.slice(0, 300), anterior: rep.slice(0, 300), resposta_anterior: String(hist[hist.length - 1]?.content || "").slice(0, 400) }); }
+  if (RE_CORRECAO.test(t)) { registrarSituacao("correcao", { fala: txt.slice(0, 400), resposta_corrigida: String(hist[hist.length - 1]?.content || "").slice(0, 400) }); }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; spotifyFundoAte = 0; return sp; } } // ele assumiu o controle da música // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
@@ -1359,6 +1388,7 @@ function interpretar(txt) {
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
   if (RE_STATUS_SISTEMA.test(t)) return statusSistema();
+  if (/o que (voce )?(aprendeu|tem aprendido|evoluiu) (hoje|ontem|essa semana|esta semana|ultimamente|com (a gente|as conversas|as situacoes))|suas licoes|o que voce estudou/.test(t)) return oQueAprendi();
   if (reuniao && RE_FIM_REUNIAO.test(t)) return encerrarReuniao();
   if (RE_REUNIAO.test(t)) return iniciarReuniao();
   if (RE_PAINEL.test(t)) return pedirPainel(txt);
@@ -1558,7 +1588,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j66";
+const VER_J = "j67";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1591,7 +1621,21 @@ function trilhaBomDia() {
     } else { clearTimeout(soltaTimer); trilhaReserva(1800); }
   }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); trilhaReserva(0); } });
 }
+let perguntaInterrompida = "";
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && ouvindo && rec) { // telefone tocou no meio da pergunta: guarda o que ouviu e NÃO envia pela metade
+    perguntaInterrompida = (recTxt + " " + recInter).trim();
+    recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("bMic").classList.remove("segurando");
+    $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto");
+    registrarSituacao("interrompido_ouvindo", { ouvido: perguntaInterrompida.slice(0, 300) });
+    return;
+  }
+  if (!document.hidden && perguntaInterrompida) {
+    const p = perguntaInterrompida; perguntaInterrompida = "";
+    $("texto").value = p;
+    responder(`Você foi interrompido no meio da pergunta, André. Eu tinha ouvido: "${p}". Se estava completa, é só tocar em enviar; se não, toca no microfone que eu continuo de onde parou.`);
+    return;
+  }
   if (!document.hidden && esperarVolta) { sessaoAudio("playback"); soltarFala(900); return; }
   // saiu no meio da fala (ligação, outro app): para agora e repete a resposta inteira quando ele voltar (09/12)
   if (document.hidden && !prenderFala && (voz.falando() || ("speechSynthesis" in window && speechSynthesis.speaking)) && ultimaFala) {
@@ -1617,7 +1661,7 @@ function blocosVoz(fs) {
 let ultimaFala = "";
 function falar(texto) {
   if (!vozLigada) return false;
-  if (document.hidden) { falaPresa = texto; esperarVolta = true; legenda(frases(texto)[0] || ""); estado("pronto"); return true; } // telefone tocou / saiu do app: fala quando voltar
+  if (document.hidden) { registrarSituacao("resposta_segurada", { tamanho: texto.length }); falaPresa = texto; esperarVolta = true; legenda(frases(texto)[0] || ""); estado("pronto"); return true; } // telefone tocou / saiu do app: fala quando voltar
   ultimaFala = texto;
   if (prenderFala) { falaPresa = texto; legenda(frases(texto)[0] || ""); return true; } // a música do bom dia entra primeiro
   if (sextou() && trilha.ligada()) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; } // sextou: trilha em todas as respostas
@@ -1680,6 +1724,7 @@ function falarAckAparelho(t) {
 function calar() {
   const neural = voz.falando(), aparelho = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!neural && !aparelho) return false;
+  if (!ackAtivo && ultimaFala) registrarSituacao("cortou_a_fala", { tamanho: ultimaFala.length, inicio: ultimaFala.slice(0, 160) }); // longa demais? fora de hora?
   falaId++; ackAtivo = false; prenderFala = false; falaPresa = null; esperarVolta = false; clearTimeout(soltaTimer); interrompidoEm = Date.now(); voz.parar(); trilhaNaFala = false; trilha.parar(.6); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
   return true;
 }

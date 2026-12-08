@@ -299,6 +299,16 @@ def guardar_afinidade(fatos):
         log(f"afinidade erro {e}")
 
 
+def licoes():
+    """Lições que o JARVIS tirou das situações reais (rotina noturna "JARVIS – Aprendizado", notas_internas jarvis_licoes)."""
+    try:
+        r = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_licoes&select=texto")
+        lista = json.loads(r[0]["texto"]) if r else []
+        return [x for x in lista if x.get("texto")][-40:]
+    except Exception:  # noqa
+        return []
+
+
 def exemplos_estilo(pergunta, so_parecidos=False):
     """Respostas que o André aprovou ("gostei dessa, guarda o estilo"): as mais parecidas com o assunto + as mais recentes."""
     try:
@@ -738,6 +748,9 @@ def montar_texto(p, iniciada):
         ex = exemplos_estilo(p["pergunta"])
         if ex:
             texto += fmt_estilo(ex)
+        li = licoes()
+        if li:
+            texto += "\n\nLIÇÕES QUE VOCÊ JÁ APRENDEU COM AS SITUAÇÕES REAIS COM O ANDRÉ (siga sempre):\n" + "\n".join("- " + x["texto"] for x in li)
     if iniciada:  # conversa já em andamento: só os exemplos do mesmo assunto, se houver
         ex = exemplos_estilo(p["pergunta"], so_parecidos=True)
         if ex:
