@@ -921,8 +921,13 @@ function interpretar(txt) {
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
   if (/(briefing|resumo da manha|bom dia completo|(passa|passe|repete|repita|traz|traga|fala|fale)[a-z ]{0,25} bom dia (de hoje|que voce))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
-  if (cerebroAtivo && t.split(/\s+/).filter(Boolean).length >= 5
-    && !/(minhas tarefas|fila de tarefas|meus avisos|notificac|meta de faturamento|briefing|checkup|check-up|historico de conversa|ultima conversa|modo sentinela|contato de emergencia|codigo de)/.test(t)) return cerebro(txt);
+  // O CÉREBRO é o Claude completo (pedido do André em 07/12/2026): com o Mac no ar, QUALQUER pergunta vai para ele,
+  // de qualquer assunto, inclusive sobre a empresa (ele recebe o painel junto). Ficam aqui só os comandos do próprio
+  // JARVIS e os cumprimentos curtos (o 1º do dia dispara o bom dia). Sem o Mac, valem as respostas locais abaixo.
+  const curto = t.split(/\s+/).filter(Boolean).length <= 6;
+  const COMANDO_LOCAL = /(minhas tarefas|fila de tarefas|tarefas pendentes|meus avisos|notificac|meta de faturamento|checkup|check-up|historico de conversa|ultima conversa|modo sentinela|contato de emergencia|codigo de)/;
+  const SAUDACAO_CURTA = /^\s*(ei |e ai |hey )?(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi|e ai|obrigad[oa]|valeu|jarvis|jarviz|jervis)\b/;
+  if (cerebroAtivo && !COMANDO_LOCAL.test(t) && !(curto && SAUDACAO_CURTA.test(t))) return cerebro(txt);
   if (/(minhas tarefas|fila de tarefas|\bfila\b|tarefas pendentes)/.test(t)) {
     const p = pendentesFila();
     return p.length ? `${p.length} tarefa(s) na fila do Claude:\n` + p.map(x => "• " + x.texto).join("\n") : "A fila está vazia. Tudo que você pediu já foi tratado.";
@@ -1048,7 +1053,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j38";
+const VER_J = "j39";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
