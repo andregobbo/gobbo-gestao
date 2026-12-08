@@ -1221,10 +1221,19 @@ async function cerebro(txt, extra = {}) {
 }
 
 // encerrar a conversa (09/12): a frase inteira é de despedida/fechamento, com "obrigado", "Jarvis", "certo" em volta
-const _CORTES = "(?:obrigad[oa]|muito obrigad[oa]|valeu|jarvis|jarbas|certo|ok|beleza|perfeito|otimo|show|entao|e isso|por (?:hoje|agora|enquanto)|ate (?:mais|logo|amanha)|tchau|abraco|[\\s,.!])*";
+const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "agradec[a-z]*", "grat[oa]", "valeu", "vlw", "jarvis", "jarbas", "jarviz", "nao", "nada", "muito", "certo",
+  "ok", "okay", "beleza", "blz", "perfeito", "otimo", "show", "top", "massa", "joia", "legal", "demais", "entendi", "entendido", "anotado", "combinado", "fechado", "fechou",
+  "tudo (?:certo|bem|otimo|joia|beleza|tranquilo)", "ta (?:bom|otimo|certo|perfeito|joia|beleza)", "ta", "tranquilo", "show de bola", "ajudou(?: muito| demais)?", "me ajudou(?: muito| demais)?",
+  "foi (?:otimo|top|muito bom|perfeito|show)", "meu (?:amigo|parceiro|querido)", "amigo", "parceiro", "cara", "entao", "e isso(?: ai)?", "era (?:so )?isso", "so isso",
+  "por (?:hoje|agora|enquanto)", "ate (?:mais|logo|amanha|depois|a proxima)", "tchau", "abraco", "boa (?:noite|tarde)", "bom dia", "bom descanso", "sim", "e", "ja", "pode", "mesmo", "viu", "hein", "ai"]
+  .join("|") + "|[\\s,.!])*";
+// só agradecimento ou "tá ótimo" depois de uma resposta também é despedida ("não, muito obrigado, Jarvis", "valeu, ajudou demais")
+const RE_SO_AGRADECER = new RegExp("^\\s*" + _CORTES + "$");
+const ehAgradecimento = t => /(obrigad|valeu|vlw|agradec|grat[oa]|ajudou|era (so )?isso|so isso|mais nada|nada mais)/.test(t) && t.split(/\s+/).length <= 20 && RE_SO_AGRADECER.test(t);
 const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja pode )?(?:" +
   "(?:fech|encerr|finaliz|termin)[a-z]*(?: (?:a|nossa|essa|esta|o|por|de)?\\s?(?:conversa|papo|caixa|aqui|ai|tudo|janela|por aqui|por hoje))?" +
-  "|nova conversa|(?:e |era )?so isso|por (?:hoje|agora|enquanto) e so|fim de (?:papo|conversa)|tchau|ate (?:mais|logo|amanha)|nao,? obrigad[oa]" +
+  "|nova conversa|(?:e |era )?so isso|por (?:hoje|agora|enquanto) (?:e so|chega|ta bom)|fim de (?:papo|conversa)|tchau|ate (?:mais|logo|amanha)|nao,? obrigad[oa]" +
+  "|(?:nao )?precis[oa] (?:de )?mais nada|mais nada|nada mais|(?:pode )?(?:ir )?descansar|pode desligar|desliga(?:r)?(?: ai)?|(?:pode )?(?:deixar|parar) por aqui" +
   ")" + _CORTES + "$");
 const RE_REPETIR = /^\s*(jarvis[\s,]*)?((pode |por favor )?(repit|repet)[a-z]*( (de novo|novamente|a resposta|o que (voce )?(disse|falou)|em audio|por favor|pra mim))*|(responda|fala|fale|diga|me responde)( isso)? (de novo|novamente)( em audio)?|o telefone tocou[a-z ,]{0,40}|nao ouvi[a-z ,]{0,30}|(fala|fale|diz|diga) de novo)[\s.!?]*$/;
 const RE_ELOGIO = /(gostei (bastante|muito|demais)|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
@@ -1379,7 +1388,7 @@ function interpretar(txt) {
     const ult = [...hist].reverse().find(h => h.role === "assistant");
     if (ult) { registrarSituacao("pediu_repetir", { fala: txt.slice(0, 160) }); porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
   }
-  if (RE_ENCERRAR.test(t) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
+  if ((RE_ENCERRAR.test(t) || (hist.length && ehAgradecimento(t))) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
     encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
     return /nova conversa/.test(t) ? "Feito, André. Conversa fechada; quando quiser, começamos outra." : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
   }
@@ -1584,7 +1593,7 @@ function aoTerminarFala() {
   if (trilhaNaFala) { trilhaNaFala = false; trilha.parar(); }
   if (Date.now() < spotifyFundoAte) spotify.comando("continua")?.catch(() => {}); // se a fala pausou o Spotify, ele volta
   if (reuniao && !reuniao.rec) { setTimeout(ouvirReuniao, 400); return; } // modo reunião: começa a anotar quando ele termina de falar
-  if (escutarDepois && Rec) { escutarDepois = false; setTimeout(() => { if (!ouvindo) ouvir(); }, 350); } else retomarSentinela();
+  if (escutarDepois && Rec && !document.hidden && document.documentElement.classList.contains("conversando")) { escutarDepois = false; setTimeout(() => { if (!ouvindo && escutaAuto) ouvir({ auto: true }); }, 350); } else { escutarDepois = false; escutaAuto = false; retomarSentinela(); }
 }
 // iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
 // microfone) fazemos uma fala muda para liberar a voz; e a sessão de áudio vai para "reprodução" na hora de falar
@@ -1598,7 +1607,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j76";
+const VER_J = "j77";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1775,13 +1784,14 @@ function desligarMedidor() {
 // - O iPhone desliga o reconhecimento sozinho nas pausas: religamos (por até 3 minutos de fala) juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
 let recBase = "", recParado = false, recReinicios = 0, recInicio = 0;
-const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
+let escutaAuto = false; // microfone reaberto sozinho depois da resposta: se ele não falar em 8 s, fecha quieto
+const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, ESPERA_AUTO = 8000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
   clearTimeout(recSilencio);
   if (recSegurando) return;
   const tudo = juntarFala(recTxt, recInter);
-  const espera = !tudo ? ESPERA_INICIO : (FIM_PENDURADO.test(sem(tudo)) ? PAUSA_PENSANDO : PAUSA_FIM);
+  const espera = !tudo ? (escutaAuto ? ESPERA_AUTO : ESPERA_INICIO) : (FIM_PENDURADO.test(sem(tudo)) ? PAUSA_PENSANDO : PAUSA_FIM);
   recSilencio = setTimeout(pararOuvir, espera);
 }
 function pararOuvir() {
@@ -1795,6 +1805,8 @@ const RE_FRAGMENTO = /^\s*(e|ok|okay|top|ta|tah|hum|hmm|ah|eh|e ai|entao|tipo|as
 function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
   const tudo = juntarFala(recTxt, recInter);
+  const auto = escutaAuto; escutaAuto = false;
+  if (auto && tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { recEnviado = true; $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); return; } // barulho na escuta automática: ignora quieto
   if (tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { // "ok", "e", "top", "me passe": pedaço solto, não vira pergunta
     recEnviado = true; registrarSituacao("fragmento_nao_enviado", { ouvido: tudo.slice(0, 60) });
     $("conversa").querySelector(".msg.ao-vivo")?.remove(); $("texto").value = /^(me |)(passe|passa|fala|fale|diz|diga|mostra|mostre)/.test(sem(tudo)) ? tudo + " " : "";
@@ -1811,6 +1823,7 @@ function ouvir(op = {}) {
   avisarEmUso(); // os outros aparelhos abertos param de ouvir
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
+  if (!op.auto) escutaAuto = false;
   recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
   recBase = (op.inicio || "").trim(); recTxt = recBase; recParado = false; recReinicios = 0; recInicio = Date.now();
   if (recBase) $("texto").value = recBase;
@@ -1978,7 +1991,7 @@ async function enviar(txt, op = {}) {
   perguntasHoje++;
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
-  const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 900);
+  const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1600);
   const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Tô cruzando as fontes aqui, André, só mais um pouquinho.", "Conferindo em mais de uma fonte pra não te passar nada errado.", "Validando as informações, já já te falo."])); }, 9000);
   const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Tô quase terminando, André.", "Finalizando aqui, só um instante.", "Já tô montando a resposta, André."])); }, 24000);
   respostaDoCerebro = false;
@@ -1986,7 +1999,7 @@ async function enviar(txt, op = {}) {
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
-      escutarDepois = false; responder(r, txt); subEstado(); }) // não reabre o microfone sozinho: só ouve quando o André toca
+      escutarDepois = porVoz && !encerrarDepois && !!Rec; if (escutarDepois) escutaAuto = true; responder(r, txt); subEstado(); }) // conversa contínua (08/12): respondeu por voz, o microfone reabre sozinho e espera ele continuar
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
