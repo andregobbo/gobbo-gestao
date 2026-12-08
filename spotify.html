@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
+  <meta name="robots" content="noindex">
+  <title>JARVIS · Spotify</title>
+  <link rel="icon" type="image/png" href="icons/jarvis-192.png">
+  <style>
+    html, body { margin: 0; min-height: 100vh; background: #03060c; color: #d4eefc; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 420px; margin: 0 auto; padding: 18vh 22px 40px; text-align: center; }
+    .sigla { font: 700 15px "SF Mono", Menlo, monospace; letter-spacing: .32em; color: #8ff6ff; }
+    h1 { font-size: 20px; margin: 14px 0 8px; color: #f0fbff; }
+    p { color: #8fb1c4; }
+    a { display: inline-block; margin-top: 18px; color: #00e5ff; border: 1px solid rgba(0, 229, 255, .32); padding: 9px 16px; border-radius: 9px; text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <!-- Volta da autorização do Spotify: só repassa o código de uso único para a função jarvis-spotify (que guarda o token no cofre). -->
+  <main>
+    <div class="sigla">J.A.R.V.I.S.</div>
+    <h1 id="tit">Conectando ao Spotify…</h1>
+    <p id="txt">Um instante.</p>
+    <a href="jarvis.html">Voltar ao JARVIS</a>
+  </main>
+  <script>
+    (async () => {
+      const q = new URLSearchParams(location.search), tit = document.getElementById("tit"), txt = document.getElementById("txt");
+      history.replaceState(null, "", location.pathname); // o código não fica no histórico
+      if (q.get("error")) { tit.textContent = "Conexão cancelada"; txt.textContent = "Nada mudou. Quando quiser, diga “Jarvis, conectar Spotify”."; return; }
+      if (!q.get("code") || !q.get("state")) { tit.textContent = "Nada para conectar"; txt.textContent = "Peça ao JARVIS: “conectar Spotify”."; return; }
+      try {
+        const r = await fetch("https://uafyxzseyyevvdwnctfm.supabase.co/functions/v1/jarvis-spotify", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "trocar", code: q.get("code"), state: q.get("state") }) });
+        const d = await r.json();
+        if (d.ok) { tit.textContent = "Spotify conectado!"; txt.textContent = "Pronto, André. Agora é só dizer “Jarvis, solta o som” ou “toca … no Spotify” que eu dou o play."; }
+        else { tit.textContent = "Não deu certo"; txt.textContent = (d.erro || "Erro desconhecido") + ". Tente de novo pelo JARVIS: “conectar Spotify”."; }
+      } catch { tit.textContent = "Sem conexão"; txt.textContent = "Não consegui falar com o servidor. Tente de novo."; }
+    })();
+  </script>
+</body>
+</html>

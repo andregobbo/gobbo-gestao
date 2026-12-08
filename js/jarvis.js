@@ -8,6 +8,7 @@ import * as seg from "./jarvis-seguranca.js";
 import * as avisos from "./jarvis-avisos.js";
 import * as voz from "./jarvis-voz.js";
 import * as trilha from "./jarvis-trilha.js";
+import * as spotify from "./jarvis-spotify.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -548,37 +549,7 @@ async function falaCorpo(completo = false) {
   return f.length ? "No seu corpo: " + f.join("; ") + "." : "";
 }
 
-// ---------------- Spotify: a playlist do André (link guardado em notas_internas 'jarvis_spotify') ----------------
-const RE_SPOTIFY_CONF = /(configurar|configura|trocar|troca|definir|mudar|ligar|conectar).{0,20}(spotify|playlist)/;
-const RE_SPOTIFY_TOCA = /\b(toca|toque|tocar|solta|solte|soltar|coloca|coloque|bota|bote|abre|abra|play)\b.{0,25}\b(spotify|playlist|minhas? musicas?|um som|som pra mim|uma musica)\b/;
-async function spotifyLink() {
-  let l = localStorage.getItem("jarvis_spotify") || "";
-  if (!l && db.getModo() === "supabase") try {
-    const cli = await db.supabase();
-    const { data } = await cli.from("notas_internas").select("texto").eq("chave", "jarvis_spotify").maybeSingle();
-    l = data?.texto || ""; if (l) localStorage.setItem("jarvis_spotify", l);
-  } catch { /* */ }
-  return l || SPOTIFY_PADRAO;
-}
-const SPOTIFY_PADRAO = "https://open.spotify.com/collection/tracks"; // sem playlist escolhida: as Músicas Curtidas do André
-async function configurarSpotify() {
-  let v = await pedirChave({ tit: "◈ Sua playlist do Spotify", ph: "https://open.spotify.com/playlist/…",
-    sub: "No Spotify, abra a playlist que você quer para o dia → <b>…</b> → <b>Compartilhar</b> → <b>Copiar link</b> e cole aqui. Pode ser playlist, álbum ou artista. Escreva <b>curtidas</b> para voltar às suas Músicas Curtidas." });
-  if (!v) return "Tudo bem, André. Deixei a música como estava.";
-  if (/curtid|liked/i.test(v)) v = SPOTIFY_PADRAO;
-  const m = /collection\/tracks/.test(v) ? ["", "collection", "tracks"] : v.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|artist|track)\/([A-Za-z0-9]+)/);
-  if (!m) return "André, esse link não parece do Spotify. Ele começa com open.spotify.com. Nada foi gravado.";
-  const link = `https://open.spotify.com/${m[1]}/${m[2]}`;
-  localStorage.setItem("jarvis_spotify", link);
-  if (db.getModo() === "supabase") try { await db.salvarMuitos("notas_internas", [{ chave: "jarvis_spotify", texto: link, atualizado_em: new Date().toISOString() }], "chave"); } catch { /* */ }
-  return "Fechado, André! Playlist guardada. É só dizer “Jarvis, solta o som” que eu abro ela no Spotify.";
-}
-async function tocarSpotify(t) {
-  const busca = t.match(/\b(?:toca|toque|tocar|coloca|coloque|bota|bote|solta|solte)\s+(.+?)\s+no spotify\b/);
-  const alvo = busca && !/^(minha|a minha|uma|um som|musica)/.test(busca[1]) ? "https://open.spotify.com/search/" + encodeURIComponent(busca[1]) : await spotifyLink();
-  setTimeout(() => { location.href = alvo; }, 1600);
-  return busca && alvo.includes("/search/") ? `Bora! Abrindo “${busca[1]}” no Spotify.` : alvo === SPOTIFY_PADRAO ? umDe(["Solta o som! Abrindo suas Músicas Curtidas no Spotify.", "Trilha sonora do dia saindo, André: suas curtidas no Spotify!"]) : umDe(["Solta o som! Abrindo sua playlist no Spotify.", "Trilha sonora do dia saindo, André!", "Música na área. Abrindo o Spotify."]);
-}
+// Spotify: play de verdade pela API oficial (conectar uma vez; tocar, pausar, pular, volume, o que está tocando) em js/jarvis-spotify.js
 
 // ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
 let noticias = null;
@@ -1197,6 +1168,7 @@ function interpretar(txt) {
   }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
+  { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; return sp; } } // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
@@ -1246,8 +1218,6 @@ function interpretar(txt) {
   if (/(ativar|configurar|ligar|trocar|atualizar).{0,12}(cerebro|chave da anthropic|chave do claude)/.test(t)) return configurarCerebro();
   if (RE_LIGAR_SAUDE.test(t)) return ligarSaude();
   if (RE_CORPO.test(t)) return falaCorpo(true);
-  if (RE_SPOTIFY_CONF.test(t)) return configurarSpotify();
-  if (RE_SPOTIFY_TOCA.test(t)) return tocarSpotify(t);
   if (/(sem|tirar|tira|desligar|desativar).{0,10}(musica|trilha)/.test(t)) { trilha.definir(false); return "Beleza, André. Bom dia sem música a partir de agora."; }
   if (/(com|colocar|coloca|ligar|ativar|volta[r]?).{0,10}(musica|trilha)/.test(t)) { trilha.definir(true); return "Fechado, André. A trilha volta no próximo bom dia."; }
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
@@ -1397,7 +1367,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j54";
+const VER_J = "j55";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1796,6 +1766,8 @@ async function iniciar() {
     if (db.abrirCopia()) conexao("servidor falhou · última cópia", "aviso");
     else return telaAviso("Não consegui carregar os dados (" + esc(e.message) + "). <a href=''>Tentar de novo</a>");
   }
+  spotify.iniciar({ db, pedir: pedirChave });
+  spotify.tratarRetorno().then(r => { if (r) setTimeout(() => responder(r), 900); }).catch(() => {});
   seg.iniciar({ db, D, aparelho: trava.aparelho,
     aoCoacao: () => { document.documentElement.classList.add("coacao"); $("briefing").hidden = true; },
     aoLiberar: () => { document.documentElement.classList.remove("coacao"); desenhar(); },
