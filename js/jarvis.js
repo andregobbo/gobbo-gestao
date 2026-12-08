@@ -1598,7 +1598,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j70";
+const VER_J = "j71";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2017,6 +2017,14 @@ async function iniciar() {
   relogio(); setInterval(relogio, 15000);
   $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
   $("bNovaConv").onclick = () => novaConversaTopo();
+  // caixa de conversa (09/12): ✕ fecha, e tocar fora dela também fecha (ela só aparece quando o André chama)
+  $("bFecharConv").onclick = e => { e.stopPropagation(); calar(); encerrarConversa(false); };
+  document.addEventListener("pointerdown", e => {
+    if (!document.documentElement.classList.contains("conversando")) return;
+    if (estadoAtual === "ouvindo" || estadoAtual === "pensando" || reuniao) return; // ouvindo ou pensando: não fecha no meio
+    if (e.target.closest(".conversa-card, .dock, #form, #bNovaConv, #planeta, .cerebro-dica, dialog, .modal, .painel-gerado, #anexosSel")) return;
+    calar(); encerrarConversa(false);
+  });
   $("bVoz").onclick = () => { vozLigada = !vozLigada; localStorage.setItem("jarvis_voz", vozLigada ? "1" : "0");
     $("bVoz").classList.toggle("off", !vozLigada); $("bVoz").textContent = vozLigada ? "🔊" : "🔇";
     if (!vozLigada) calar(); estado(estadoAtual); };
@@ -2050,6 +2058,9 @@ async function iniciar() {
       return acoesNo[n] ? acoesNo[n]() : null;
     }
     if (planeta.getModo() === "cerebro" && planeta.selecionado()) return planeta.selecionar(null); // toque fora fecha o cartão
+    if (id && e.pointerType === "touch" && planeta.selecionado() !== id) return planeta.selecionar(id); // iPhone: 1º toque amplia e mostra o nome, 2º abre
+    if (id) planeta.selecionar(null);
+    else if (planeta.selecionado()) return planeta.selecionar(null); // toque fora desmarca
     if (id && id.startsWith("cmd:")) return enviar(id.slice(4));
     const a = id && agentes().find(x => x.id === id);
     if (a) { if (trava.emIntruso()) return; if (seg.emCoacao()) return responder(fachada("status")); trava.confirmarPedido("status de " + a.nome).then(ok => ok && responder(a.fala, `Status: ${a.nome}`)); }

@@ -403,3 +403,13 @@ html:not(.conversando) .conversa-card { display: none; }
 .msg.j { position: relative; padding-right: 30px; }
 .ouvir-msg { position: absolute; top: 4px; right: 4px; background: none; border: 1px solid var(--borda); border-radius: 6px; font-size: 12px; line-height: 1; padding: 3px 4px; cursor: pointer; opacity: .75; }
 .ouvir-msg:hover { opacity: 1; }
+
+/* caixa de conversa: ✕ para fechar (09/12) */
+.conversa-card { position: relative; }
+.fechar-conv { position: absolute; top: 6px; right: 6px; z-index: 3; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--borda); background: rgba(2, 8, 16, .85); color: var(--ciano2, #cfefff); font-size: 14px; line-height: 1; cursor: pointer; }
+/* planeta/disco/cérebro: o dedo desliza sobre os itens (lupa) sem rolar a página */
+#planeta { touch-action: none; }
+@media (max-width: 600px) {
+  /* sem conversa aberta, o globo ocupa o espaço da caixa (tela livre) */
+  html:not(.conversando) body[data-aba="conversa"] .dir { flex: 0 0 auto; }
+}

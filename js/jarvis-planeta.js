@@ -69,6 +69,9 @@ export function criarPlaneta(canvas) {
     for (let i = 0; i < n; i++) disco.push({ rn: rn + (Math.random() - .5) * .006, a: Math.random() * Math.PI * 2, w: .32 / Math.sqrt(rn), s: Math.random() < .12 ? 1.6 : 1 });
   }
   let itens = [], hover = null;
+  // lupa estilo Dock do MacBook (09/12): o item perto do dedo/mouse cresce; no iPhone a área de toque é bem maior
+  const lupa = (x, y, sel) => { if (sel) return movel ? 2.2 : 1.8; if (!hover) return 1; const d = Math.hypot(hover.x - x, hover.y - y), alc = movel ? 95 : 70;
+    return 1 + (movel ? 1.3 : 0.9) * Math.max(0, 1 - d / alc) ** 1.6; };
   canvas.addEventListener("pointermove", e => { const r = canvas.getBoundingClientRect(); hover = { x: e.clientX - r.left, y: e.clientY - r.top }; });
   canvas.addEventListener("pointerleave", () => { hover = null; });
 
@@ -118,22 +121,33 @@ export function criarPlaneta(canvas) {
     ctx.strokeStyle = rgba(cor, .35); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, Ra, a0 - .08, a1 + .08); ctx.stroke();
     let perto = null;
+    // Dock: perto do dedo/mouse os itens se afastam (lente olho de peixe no arco) e não se encavalam
+    let ah = null;
+    if (hover) { const dh = Math.hypot(hover.x - cx, hover.y - cy); if (Math.abs(dh - Ra) < (movel ? 70 : 45)) ah = Math.max(a0, Math.min(a1, Math.atan2(hover.y - cy, hover.x - cx))); }
     itens.forEach((it, i) => {
-      const a = itens.length > 1 ? a0 + (a1 - a0) * i / (itens.length - 1) : 0;
+      let a = itens.length > 1 ? a0 + (a1 - a0) * i / (itens.length - 1) : 0;
+      if (ah !== null) { const da = a - ah, sg = movel ? .16 : .12; a = ah + da * (1 + (movel ? 1.5 : 1.1) * Math.exp(-(da * da) / (sg * sg))); }
       const x = cx + Math.cos(a) * Ra, y = cy + Math.sin(a) * Ra;
       it.tela = { x, y };
-      if (hover && Math.hypot(hover.x - x, hover.y - y) < 12) perto = it;
+      if (hover && Math.hypot(hover.x - x, hover.y - y) < (movel ? 30 : 16)) perto = it;
     });
+    const maisPerto = hover ? itens.reduce((m, it) => (it.tela && (!m || Math.hypot(hover.x - it.tela.x, hover.y - it.tela.y) < Math.hypot(hover.x - m.tela.x, hover.y - m.tela.y)) ? it : m), null) : null;
     itens.forEach(it => {
-      const { x, y } = it.tela, sel = it === perto;
+      const { x, y } = it.tela, fixo = it.id === selC, sel = it === perto || fixo, k = lupa(x, y, fixo);
       const st = it.nivel ? (STATUS[it.nivel] || "#6f93a8") : rgba(cor, 1);
       ctx.fillStyle = sel ? st : "rgba(5,12,22,.9)"; ctx.strokeStyle = st; ctx.lineWidth = 1.5;
-      if (sel) { ctx.shadowColor = st; ctx.shadowBlur = 12; }
-      ctx.beginPath(); ctx.arc(x, y, sel ? 6 : 4.2, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
-      if (!movel || sel) {
-        ctx.font = `${sel ? 600 : 400} ${movel ? 10 : 11}px ui-monospace, Menlo, monospace`;
-        ctx.fillStyle = sel ? "#ffffff" : "rgba(207,239,255,.75)";
-        ctx.fillText(it.nome.toLowerCase(), x + 11, y + 4);
+      if (sel || k > 1.3) { ctx.shadowColor = st; ctx.shadowBlur = 12; }
+      ctx.beginPath(); ctx.arc(x, y, (movel ? 5.5 : 4.2) * k, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      const principal = fixo || it === perto || (hover && it === maisPerto);
+      if (!movel || principal || k > 1.3) {
+        const fs = Math.round(11 * (principal ? Math.min(Math.max(k, 1.5), 1.9) : Math.min(k, 1.15)));
+        ctx.font = `${sel || k > 1.4 ? 600 : 400} ${fs}px ui-monospace, Menlo, monospace`;
+        const txt = it.nome.toLowerCase(), w = ctx.measureText(txt).width;
+        const tx = x + 10 * k + w > W - 4 ? x - 10 * k - w : x + 10 * k; // no iPhone não sai da tela
+        if (movel || k > 1.3) { ctx.fillStyle = "rgba(2,6,14,.72)"; ctx.fillRect(tx - 4, y - fs * .8, w + 8, fs * 1.35); }
+        ctx.fillStyle = sel || k > 1.4 ? "#ffffff" : "rgba(207,239,255,.8)";
+        ctx.fillText(txt, tx, y + fs * .33);
+        if (fixo && movel) { ctx.font = `400 10px ui-monospace, Menlo, monospace`; ctx.fillStyle = "rgba(207,239,255,.7)"; ctx.fillText("toque de novo para abrir", tx, y + fs * .33 + 14); }
       }
     });
   }
@@ -169,6 +183,17 @@ export function criarPlaneta(canvas) {
     g.nos.filter(n => n.centro).forEach(n => { posNo[n.id] = [0, 0, 0]; });
     if (selC && !posNo[selC]) selC = null;
   }
+  let toqueIni = null;
+  canvas.addEventListener("pointerdown", e => { toqueIni = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener("pointerup", e => {
+    if (e.pointerType !== "touch" || !toqueIni || modo === "cerebro") return;
+    if (Math.hypot(e.clientX - toqueIni.x, e.clientY - toqueIni.y) < 10) return; // toque simples: o clique cuida
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let id = null;
+    if (modo === "disco") { let melhor = 34; itens.forEach(i => { if (!i.tela) return; const d = Math.hypot(i.tela.x - x, i.tela.y - y); if (d < melhor) { melhor = d; id = i.id; } }); }
+    else id = consts.find(c => c.tela && c.tela.frente && x >= c.tela.x - 22 && x <= c.tela.x + c.tela.w + 14 && y >= c.tela.y - 34 && y <= c.tela.y + 24)?.id || null;
+    if (id) { selC = id; arrastou = true; } // escolheu deslizando: só seleciona; o próximo toque abre
+  });
   canvas.addEventListener("pointerdown", e => { if (modo !== "cerebro") return; arrasto = { x: e.clientX, y: e.clientY, g: giroC, i: incC }; arrastou = false; });
   window.addEventListener("pointermove", e => {
     if (!arrasto) return;
@@ -228,7 +253,8 @@ export function criarPlaneta(canvas) {
       const st = n.nivel ? (STATUS[n.nivel] || "#6f93a8") : null;
       const base = n.centro ? [255, 238, 196] : n.hub ? [lerp(cor[0], 255, .35), lerp(cor[1], 255, .35), lerp(cor[2], 255, .35)] : cor;
       const al = (on ? .55 + .45 * (.5 + .5 * z) : .12) * eb;
-      const r = (n.centro ? 7 : n.hub ? 4.8 : 2.6) * f * (foco ? 1.6 : 1) * (n.centro ? 1 + amp * .4 : 1);
+      const kz = arrasto ? 1 : Math.min(lupa(x, y, false), 1.6);
+      const r = (n.centro ? 7 : n.hub ? 4.8 : 2.6) * f * (foco ? 1.6 : 1) * (n.centro ? 1 + amp * .4 : 1) * kz;
       if (foco || n.centro || (n.hub && !focoC)) { ctx.shadowColor = st || rgba(base, 1); ctx.shadowBlur = foco ? 18 : 10; }
       ctx.fillStyle = st && on ? st : rgba(base, al);
       ctx.globalAlpha = st ? Math.max(al, on ? .8 : .15) : 1;
@@ -236,7 +262,7 @@ export function criarPlaneta(canvas) {
       // rótulos: centro e hubs sempre; folhas quando ligadas ao foco (ou na frente, no computador)
       const mostra = n.centro || n.hub || foco || (focoC && on) || (!movel && !focoC && z > .55 && zoomC > 1.15);
       if (mostra) {
-        ctx.font = `${n.hub || n.centro || foco ? 600 : 400} ${n.centro ? 12 : n.hub ? (movel ? 10 : 11) : (movel ? 9 : 10)}px ui-monospace, Menlo, monospace`;
+        ctx.font = `${n.hub || n.centro || foco ? 600 : 400} ${Math.round((n.centro ? 12 : n.hub ? 11 : (movel ? 10.5 : 10)) * kz)}px ui-monospace, Menlo, monospace`;
         ctx.fillStyle = foco ? "#ffffff" : rgba([207, 239, 255], on ? (n.hub || n.centro ? .95 : .8) : .25);
         const txt = n.hub || n.centro ? n.nome.toUpperCase() : n.nome;
         ctx.fillText(txt.length > 28 ? txt.slice(0, 27) + "…" : txt, x + r + 5, y + 4);
@@ -334,12 +360,14 @@ export function criarPlaneta(canvas) {
       });
       // rótulo do agente
       const [x, y] = o.estrelas[0];
-      ctx.font = `600 ${movel ? 9 : 10}px ui-monospace, Menlo, monospace`;
+      const fixo = o.c.id === selC, k = frente ? lupa(x + 20, y - 8, fixo) : 1, fs = Math.round((movel ? 11 : 10) * Math.min(k, 1.9));
+      ctx.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
       ctx.fillStyle = STATUS[o.c.nivel] || "#6f93a8";
-      ctx.globalAlpha = al; ctx.beginPath(); ctx.arc(x + 7, y - 9, 3, 0, 7); ctx.fill();
-      ctx.fillStyle = rgba([207, 239, 255], 1); ctx.fillText(o.c.nome.toUpperCase(), x + 13, y - 6);
+      ctx.globalAlpha = Math.max(al, k > 1.2 ? 1 : 0); ctx.beginPath(); ctx.arc(x + 7, y - 9, 3 * Math.min(k, 1.8), 0, 7); ctx.fill();
+      ctx.fillStyle = rgba([207, 239, 255], 1); ctx.fillText(o.c.nome.toUpperCase(), x + 13 + 3 * (k - 1), y - 6 + 2 * (k - 1));
+      if (fixo && movel) { ctx.font = `400 10px ui-monospace, Menlo, monospace`; ctx.fillText("toque de novo para abrir", x + 13, y + 10 + 4 * (k - 1)); }
       ctx.globalAlpha = 1;
-      o.c.tela = { x, y, w: ctx.measureText(o.c.nome).width + 24, frente };
+      o.c.tela = { x, y, w: ctx.measureText(o.c.nome).width * Math.min(k, 1.9) + 24, frente };
     };
     cs.filter(o => o.z < 0).forEach(o => desenharConst(o, false));
 
@@ -409,13 +437,14 @@ export function criarPlaneta(canvas) {
     setMic(v) { nivelMic = v; },
     // devolve o agente tocado (ou null)
     agenteEm(x, y) {
-      if (modo === "disco") return itens.find(i => i.tela && Math.hypot(i.tela.x - x, i.tela.y - y) < 14)?.id || null;
+      if (modo === "disco") { let id = null, melhor = movel ? 30 : 16; itens.forEach(i => { if (!i.tela) return; const d = Math.hypot(i.tela.x - x, i.tela.y - y); if (d < melhor) { melhor = d; id = i.id; } }); return id; }
       if (modo === "cerebro") {
         let id = null, melhor = movel ? 26 : 16;
         grafo.nos.forEach(n => { const q = telaC[n.id]; if (!q) return; const d = Math.hypot(q[0] - x, q[1] - y) - (q[3] > 0 ? 2 : 0); if (d < melhor) { melhor = d; id = n.id; } });
         return id ? "no:" + id : null;
       }
-      const hits = consts.filter(c => c.tela && x >= c.tela.x - 8 && x <= c.tela.x + c.tela.w && y >= c.tela.y - 20 && y <= c.tela.y + 10);
+      const m = movel ? 14 : 0; // dedo: área de toque maior
+      const hits = consts.filter(c => c.tela && x >= c.tela.x - 8 - m && x <= c.tela.x + c.tela.w + m && y >= c.tela.y - 20 - m && y <= c.tela.y + 10 + m);
       hits.sort((a, b) => (b.tela.frente ? 1 : 0) - (a.tela.frente ? 1 : 0));
       return hits[0]?.id || null;
     },
