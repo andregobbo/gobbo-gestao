@@ -631,10 +631,7 @@ async function bomDiaParceiro() {
 }
 async function saudar() {
   // primeira saudação do dia (em qualquer aparelho): o bom dia completo de parceiro; as seguintes são só cumprimento
-  // madrugou antes da rotina das 5h terminar: cumprimenta sem gastar o bom dia completo (ele sai no próximo "bom dia")
-  if (localStorage.getItem("jarvis_saudacao_dia") !== hoje() && new Date().getHours() < 7 && !(await briefingDoDia()))
-    return `${saudacao()}, André! Madrugou, hein? Meu bom dia completo ainda tá sendo preparado, fica pronto lá pelas 5 e pouco. É só me dar bom dia de novo daqui a pouco. Enquanto isso, o que manda?`;
-  if (await primeiraDoDia()) return bomDiaParceiro();
+  if (await primeiraDoDia()) return bomDiaCompleto();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
 const CHAMADOS = ["Fala, André!", "Opa, tô aqui, André.", "Pronto pra ação, André.", "Diz aí, André."];
@@ -792,6 +789,38 @@ function avisoImediato() {
   $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
 }
+// Bom dia completo = 1ª conversa do dia (pedido do André, 07/12/2026).
+// • Rotina das 5h já rodou e ele só deu bom dia: sai na hora, com a música.
+// • Ainda não rodou (ex.: acordou às 4h pra viajar): o Claude do Mac pesquisa AGORA tudo o que a rotina faria.
+// • Bom dia + pedido ("bom dia, Jarvis, tô indo pra Curitiba, me passa as informações"): bom dia completo e, em seguida,
+//   a resposta completa do pedido, pesquisando o que for preciso.
+async function bomDiaCompleto(resto = "") {
+  resto = (resto || "").trim();
+  const b = await briefingDoDia();
+  const viva = db.getModo() === "supabase" && await verPonte();
+  if (!viva) { const base = await bomDiaParceiro(); return resto ? base + "\n\n" + await cerebro(resto) : base; }
+  if (b && !resto) return bomDiaParceiro();
+  const base = b ? await bomDiaParceiro() : "";
+  trilhaNaFala = false; trilha.parar(.4); // a música volta junto com a resposta
+  const t = b ? `${saudacao()}, André! Bom dia completo saindo, e já vejo o que você pediu. Um minutinho.`
+    : `${saudacao()}, André! Madrugou, hein? Já tô puxando as notícias fresquinhas e tudo do seu dia. Me dá um minutinho.`;
+  ackFeito = true; $("subEstado").textContent = "preparando o bom dia…"; legenda(t); if (porVoz || vozLigada) falarAck(t);
+  const dados = b ? "BRIEFING DE HOJE (preparado na rotina das 5h):\n" + base
+    : "A rotina das 5h AINDA NÃO RODOU hoje: pesquise AGORA na internet e monte o bom dia completo no mesmo formato dela: abertura leve e espirituosa; " +
+      "o tempo de hoje (use o clima do painel; se ele for viajar, também o do destino); EXATAMENTE 3 notícias das últimas 24 horas, cada uma conferida em duas fontes " +
+      "e citando a fonte (1: região de Americana e RMC ou transporte rodoviário de cargas, logística, diesel, rodovias paulistas, ANTT; 2: a principal do Brasil ou da economia; " +
+      "3: uma leve), com a cotação do dólar antes da última; a agenda e os e-mails importantes que estiverem no painel; e no FIM o Palmeiras (próximo jogo com " +
+      "adversário, competição, dia, horário e onde passa, mais a notícia mais relevante do clube), em tom de torcedor.";
+  const pedido = (resto ? `O André deu bom dia e pediu: "${resto}". ` : "O André deu bom dia. ") +
+    "É a PRIMEIRA conversa do dia: entregue o bom dia completo como parceiro, animado, natural e bem-humorado" +
+    (resto ? " e, em seguida, responda de forma COMPLETA o que ele pediu, entendendo tudo o que ele vai precisar e pesquisando o que for preciso " +
+      "(ex.: numa viagem: tempo no destino, trânsito e condições das estradas, rota e tempo de viagem, pedágios, alertas e dicas úteis)" : "") +
+    ". Sem markdown. Nada de dados da Gobbo, a menos que ele peça.\n\n" + dados;
+  const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: contextoGestao(), profundo: !!resto }).catch(() => null);
+  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
+  if (r) { conv.noClaude = true; return r; }
+  return base || bomDiaParceiro();
+}
 // Briefing pedido no meio do dia ("estou mostrando pros amigos, me passa o briefing do bom dia"): com o Claude do Mac
 // ligado, ele entrega o MESMO conteúdo da rotina das 5h, mas conversando, reagindo ao pedido e com humor.
 // Pedido curto ("briefing do dia") ou Mac fora do ar: sai na hora, no formato do bom dia.
@@ -945,6 +974,15 @@ function interpretar(txt) {
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
   if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
+  const cumprimento = txt.match(/^\s*(?:jarvis[\s,!.]*)?(?:bom dia|boa tarde|boa noite|ol[aá]|oi)\b[\s,!.]*(?:jarvis\b[\s,!.]*)?(.*)$/i);
+  if (cumprimento && localStorage.getItem("jarvis_saudacao_dia") !== hoje()) {
+    const resto = cumprimento[1].trim();
+    return (async () => {
+      if (await primeiraDoDia()) return bomDiaCompleto(resto.split(/\s+/).length >= 3 ? resto : "");
+      if (resto.split(/\s+/).length >= 3) { saudouAgora = true; return interpretar(resto); }
+      return saudar();
+    })();
+  }
   // O CÉREBRO é o Claude completo (pedido do André em 07/12/2026): com o Mac no ar, QUALQUER pergunta vai para ele,
   // de qualquer assunto, inclusive sobre a empresa (ele recebe o painel junto). Ficam aqui só os comandos do próprio
   // JARVIS e os cumprimentos curtos (o 1º do dia dispara o bom dia). Sem o Mac, valem as respostas locais abaixo.
@@ -1077,7 +1115,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j42";
+const VER_J = "j43";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
