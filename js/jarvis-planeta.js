@@ -186,7 +186,7 @@ export function criarPlaneta(canvas) {
   let toqueIni = null;
   canvas.addEventListener("pointerdown", e => { toqueIni = { x: e.clientX, y: e.clientY }; });
   canvas.addEventListener("pointerup", e => {
-    if (e.pointerType !== "touch" || !toqueIni || modo === "cerebro") return;
+    if (e.pointerType !== "touch" || !toqueIni || modo !== "disco") return; // no planeta, arrastar gira
     if (Math.hypot(e.clientX - toqueIni.x, e.clientY - toqueIni.y) < 10) return; // toque simples: o clique cuida
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     let id = null;
@@ -307,48 +307,67 @@ export function criarPlaneta(canvas) {
     return [W / 2 + v[0] * R * f * sx, H / 2 + v[1] * R * f, f];
   }
 
-  // ---------- modo PLANETA: os assuntos (agentes e comandos) correm devagar numa órbita; dedo em cima, tudo para ----------
-  let faseO = 0, ultT = 0;
-  const ORB = { r: 1.62, incl: -.68 };
+  // ---------- modo PLANETA: os assuntos ficam soltos em várias órbitas que se cruzam, girando devagar ----------
+  // Dedo/mouse em cima: tudo para. Arrastar: o sistema inteiro (globo e órbitas) vira junto, até o assunto ficar na frente.
+  let ultT = 0, giroArr = 0, arrP = null;
+  const ORBS = [{ r: 1.42, incl: -.62, ry: 0, v: .07 }, { r: 1.7, incl: -1.05, ry: .9, v: -.05 }, { r: 1.95, incl: -.38, ry: -.7, v: .04 },
+    { r: 1.58, incl: -1.35, ry: 2.1, v: -.06 }, { r: 1.84, incl: -.8, ry: -2.0, v: .05 }];
+  const faseOrb = ORBS.map(() => 0);
+  const rMax = Math.max(...ORBS.map(o => o.r));
   function orbitaAssuntos(t, eb, frente) {
-    if (!frente) { // avança uma vez por quadro (na metade de trás, desenhada primeiro)
+    if (!frente) {
       const dt = Math.min(.1, Math.max(0, t - ultT)); ultT = t;
-      if (!hover && !selC) faseO += dt * .075; // ~1 volta a cada 85 s; parado enquanto o dedo/mouse está em cima ou há um item escolhido
+      if (!hover && !selC && !arrP) ORBS.forEach((o, k) => { faseOrb[k] += dt * o.v; });
     }
-    const sxo = Math.min(1, (W / 2 - 18) / (ORB.r * 1.12 * R));
-    const ponto = th => { const v = rot(rot([Math.cos(th) * ORB.r, 0, Math.sin(th) * ORB.r], 0, ORB.incl), .15, -.38); const [x, y, f] = proj(v, sxo); return { x, y, f, z: v[2] }; };
-    if (!frente) { // a linha da órbita
-      ctx.strokeStyle = rgba(cor, .22 * eb); ctx.lineWidth = 1; ctx.beginPath();
-      for (let i = 0; i <= 120; i++) { const q = ponto(i / 120 * Math.PI * 2); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
+    const sxo = Math.min(1, (W / 2 - 14) / (rMax * 1.08 * R));
+    const ponto = (o, th) => { const v = rot(rot(rot([Math.cos(th) * o.r, 0, Math.sin(th) * o.r], 0, o.incl), o.ry, 0), giroArr, -.3); const [x, y, f] = proj(v, sxo); return { x, y, f, z: v[2] / o.r }; };
+    if (!frente) ORBS.forEach(o => { // as linhas das órbitas
+      ctx.strokeStyle = rgba(cor, .16 * eb); ctx.lineWidth = 1; ctx.beginPath();
+      for (let i = 0; i <= 100; i++) { const q = ponto(o, i / 100 * Math.PI * 2); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
       ctx.stroke();
-    }
-    const n = itens.length || 1;
-    itens.forEach((it, i) => { const q = ponto(faseO + i / n * Math.PI * 2); it.orb = q; });
-    const lista = itens.filter(it => it.orb && (it.orb.z >= 0) === frente).sort((a, b) => a.orb.z - b.orb.z);
+    });
+    const nO = ORBS.length, porOrb = ORBS.map(() => 0);
+    itens.forEach((it, i) => { const k = i % nO; porOrb[k]++; });
+    const cont = ORBS.map(() => 0);
+    itens.forEach((it, i) => {
+      const k = i % nO, j = cont[k]++, o = ORBS[k];
+      const th = faseOrb[k] + (j / porOrb[k]) * Math.PI * 2 + hash(it.id) * (Math.PI * 2 / porOrb[k]) * .8; // solto, sem fila
+      it.orb = ponto(o, th);
+    });
+    const lista = itens.filter(it => it.orb && (it.orb.z >= -.05) === frente).sort((a, b) => a.orb.z - b.orb.z);
     const maisPerto = frente && hover ? lista.reduce((m, it) => (!m || Math.hypot(hover.x - it.orb.x, hover.y - it.orb.y) < Math.hypot(hover.x - m.orb.x, hover.y - m.orb.y)) ? it : m, null) : null;
     lista.forEach(it => {
       const { x, y, f, z } = it.orb, fixo = it.id === selC, k = frente ? lupa(x, y, fixo) : 1;
       const st = it.nivel ? (STATUS[it.nivel] || "#6f93a8") : rgba(cor, 1);
-      const al = (frente ? .55 + .45 * z : .28) * eb;
+      const al = (frente ? .55 + .45 * Math.max(0, z) : .22) * eb;
       ctx.globalAlpha = Math.min(1, al + (k > 1.2 ? .4 : 0));
       ctx.fillStyle = fixo || k > 1.4 ? st : "rgba(5,12,22,.9)"; ctx.strokeStyle = st; ctx.lineWidth = 1.4;
       if (frente && (fixo || k > 1.3)) { ctx.shadowColor = st; ctx.shadowBlur = 12; }
-      ctx.beginPath(); ctx.arc(x, y, (movel ? 4.6 : 4) * f * k, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(x, y, (movel ? 4.8 : 4.2) * f * k, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
       if (frente) {
-        const principal = fixo || it === maisPerto && k > 1.2;
-        const fs = Math.round((movel ? 10.5 : 10.5) * (principal ? Math.min(Math.max(k, 1.5), 1.9) : Math.min(k, 1.1)));
+        const principal = fixo || (it === maisPerto && k > 1.2);
+        const fs = Math.round(10.5 * (principal ? Math.min(Math.max(k, 1.5), 1.9) : Math.min(k, 1.1)));
         ctx.font = `${principal ? 600 : 400} ${fs}px ui-monospace, Menlo, monospace`;
         const txt = it.nome.toLowerCase(), w = ctx.measureText(txt).width;
-        const tx = Math.max(4, Math.min(W - w - 4, x - w / 2)), ty = principal || itens.indexOf(it) % 2 === 0 ? y - 9 * k : y + 17 * f; // alterna em cima/embaixo para não encavalar
+        const tx = Math.max(4, Math.min(W - w - 4, x - w / 2)), ty = y - 8 * k * f;
         if (principal) { ctx.fillStyle = "rgba(2,6,14,.75)"; ctx.fillRect(tx - 4, ty - fs * .85, w + 8, fs * 1.3); }
-        ctx.fillStyle = principal ? "#ffffff" : rgba([207, 239, 255], .5 + .45 * z);
+        ctx.fillStyle = principal ? "#ffffff" : rgba([207, 239, 255], .45 + .5 * Math.max(0, z));
         ctx.fillText(txt, tx, ty);
         if (fixo && movel) { ctx.font = "400 10px ui-monospace, Menlo, monospace"; ctx.fillStyle = "rgba(207,239,255,.75)"; ctx.fillText("toque de novo para abrir", Math.max(4, Math.min(W - 150, x - 70)), y + 22); }
       }
       ctx.globalAlpha = 1;
     });
   }
-  const itemNaOrbita = (x, y, raio) => { let id = null, melhor = raio; itens.forEach(i => { if (!i.orb || i.orb.z < 0) return; const d = Math.hypot(i.orb.x - x, i.orb.y - 6 - y); if (d < melhor) { melhor = d; id = i.id; } }); return id; };
+  const itemNaOrbita = (x, y, raio) => { let id = null, melhor = raio; itens.forEach(i => { if (!i.orb || i.orb.z < -.05) return; const d = Math.hypot(i.orb.x - x, i.orb.y - 6 - y); if (d < melhor) { melhor = d; id = i.id; } }); return id; };
+  // arrastar no modo planeta: gira o sistema inteiro
+  canvas.addEventListener("pointerdown", e => { if (modo !== "planeta") return; arrP = { x: e.clientX, g: giroArr }; arrastou = false; });
+  window.addEventListener("pointermove", e => {
+    if (!arrP) return;
+    const dx = e.clientX - arrP.x;
+    if (Math.abs(dx) > 6) arrastou = true;
+    if (arrastou) giroArr = arrP.g + dx * .012;
+  });
+  window.addEventListener("pointerup", () => { if (arrP) { arrP = null; setTimeout(() => { arrastou = false; }, 0); } });
 
   function quadro(agora) {
     const t = (agora - t0) / 1000;
@@ -433,7 +452,7 @@ export function criarPlaneta(canvas) {
       let d = 1 + onda * Math.sin(q.lat * 6 + t * 7) * Math.cos(q.lon * 3 - t * 4) + amp * .04;
       const base = [q.p[0] * d, q.p[1] * d, q.p[2] * d];
       const p = eb < 1 ? [lerp(q.ini[0], base[0], eb), lerp(q.ini[1], base[1], eb), lerp(q.ini[2], base[2], eb)] : base;
-      const v = rot(p, giro, inc);
+      const v = rot(p, giro + giroArr, inc);
       const [x, y, f] = proj(v);
       const luz = Math.max(0, Math.min(1, .5 + .5 * v[2])); // frente mais clara
       if (v[2] < -.15 && eb === 1) { ctx.fillStyle = rgba(cor, .1); ctx.fillRect(x, y, 1, 1); continue; }
