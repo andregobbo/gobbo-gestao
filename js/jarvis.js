@@ -940,7 +940,7 @@ function interpretar(txt) {
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) { voz.definir(false); return "Entendido, André. Voltei para a voz do aparelho. Para retomar a voz neural, diga: ativar voz."; }
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
-  if (/(briefing|resumo da manha|bom dia completo|(passa|passe|repete|repita|traz|traga|fala|fale)[a-z ]{0,25} bom dia (de hoje|que voce))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
+  if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
   // O CÉREBRO é o Claude completo (pedido do André em 07/12/2026): com o Mac no ar, QUALQUER pergunta vai para ele,
   // de qualquer assunto, inclusive sobre a empresa (ele recebe o painel junto). Ficam aqui só os comandos do próprio
@@ -1074,7 +1074,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j40";
+const VER_J = "j41";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
