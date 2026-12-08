@@ -363,6 +363,31 @@ async function aprender(txt) {
   await gravarMemoria(lista);
   return `Aprendido. Vou lembrar que ${fato}`;
 }
+// ---------------- caderno de estilo: respostas que o André marcou como "é assim que eu gosto" ----------------
+// Ficam em notas_internas (jarvis_estilo_exemplos). A ponte manda os exemplos parecidos com cada assunto para o Claude
+// seguir o mesmo jeito, e a conversa "J.A.R.V.I.S. – desenvolvimento" usa a lista para afinar o JARVIS.
+const CHAVE_ESTILO = "jarvis_estilo_exemplos";
+const RE_ESTILO = /(gostei (dessa|desta|disso|da sua|dessa sua|muito dessa) (resposta|forma|jeito)|gostei (desse|deste) (jeito|estilo)|(guard|salv|grav|anot)[ae]r? (esse|este|essa|esta|o|a) (estilo|jeito|resposta|conversa)|adicion[ae]r? (essa|esta|a) (conversa|resposta)|jarvis desenvolvimento|caderno de estilo|responda sempre (assim|desse jeito)|e assim que eu gosto|e desse jeito que eu gosto)/;
+function exemplosEstilo() {
+  try { return JSON.parse(D().notas_internas?.find(x => x.chave === CHAVE_ESTILO)?.texto || "[]"); } catch { return []; }
+}
+async function guardarEstilo(txt) {
+  // a última troca de verdade (pula as confirmações do próprio caderno)
+  let i = hist.length - 1;
+  while (i >= 1 && (hist[i].role !== "assistant" || RE_ESTILO.test(sem(hist[i - 1].content || "")))) i--;
+  if (i < 1 || hist[i].role !== "assistant") return "André, nesta conversa ainda não tenho uma resposta minha pra guardar. Manda uma pergunta e, se curtir, é só falar: gostei dessa, guarda o estilo.";
+  let resposta = String(hist[i].content).trim();
+  for (const f of FECHOS) if (resposta.endsWith(f)) resposta = resposta.slice(0, -f.length).trim(); // tira o "mais alguma coisa?" do app
+  const lista = exemplosEstilo();
+  if (lista.some(x => x.resposta === resposta.slice(0, 2500))) return "Essa já está no meu caderno de estilo, André. Tô ligado no jeito!";
+  lista.push({ em: new Date().toISOString(), pergunta: String(hist[i - 1].content).slice(0, 600), resposta: resposta.slice(0, 2500), comentario: txt.trim().slice(0, 300) });
+  await db.salvarMuitos("notas_internas", [{ chave: CHAVE_ESTILO, texto: JSON.stringify(lista.slice(-80)), atualizado_em: new Date().toISOString() }], "chave");
+  return umDe([
+    "Anotado, André! Essa foi pro meu caderno de estilo. Quando o assunto for parecido, já sei o jeito que você curte.",
+    "Fechado! Guardei essa conversa como referência. Vou seguindo nessa pegada.",
+    "Boa! Essa entrou pra coleção das que você aprovou. Daqui pra frente, nesse tipo de assunto, é assim que eu respondo.",
+  ]);
+}
 async function esquecer(txt) {
   const ws = palavras(txt), lista = memoria();
   const fica = lista.filter(m => !ws.length || !ws.every(w => sem(m.texto).includes(w)));
@@ -845,6 +870,7 @@ function casa(t) {
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (seg.emCoacao()) return fachada(t);
+  if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
   const esperava = aguardandoMais; aguardandoMais = false;
@@ -1017,7 +1043,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j36";
+const VER_J = "j37";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {

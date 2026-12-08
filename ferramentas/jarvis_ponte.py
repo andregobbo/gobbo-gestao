@@ -16,7 +16,7 @@ Segredos não ficam aqui (repositório público): a chave do Supabase vem do Cha
 (gobbo-backup-supabase) e o login do Claude é o do próprio Claude Code (claude auth login).
 O registro (ponte.log) guarda só horários, ids e tempos, nunca o texto das perguntas.
 """
-import datetime, glob, json, os, re, subprocess, sys, threading, time, urllib.request
+import datetime, glob, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.request
 
 URL = "https://uafyxzseyyevvdwnctfm.supabase.co"
 PASTA = os.path.expanduser("~/.gobbo/jarvis-ponte")
@@ -167,6 +167,25 @@ def guardar_afinidade(fatos):
         log(f"afinidade erro {e}")
 
 
+def exemplos_estilo(pergunta, so_parecidos=False):
+    """Respostas que o André aprovou ("gostei dessa, guarda o estilo"): as mais parecidas com o assunto + as mais recentes."""
+    try:
+        r = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_estilo_exemplos&select=texto")
+        lista = json.loads(r[0]["texto"]) if r else []
+    except Exception:  # noqa
+        return []
+    if not lista:
+        return []
+    norm = lambda x: re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFD", x.lower()).encode("ascii", "ignore").decode())
+    ws = {w for w in norm(pergunta).split() if len(w) > 3}
+    nota = lambda e: len(ws & {w for w in norm(e.get("pergunta", "") + " " + e.get("resposta", "")).split() if len(w) > 3})
+    parecidos = [e for e in sorted(lista, key=nota, reverse=True) if nota(e) >= 1][:2 if so_parecidos else 4]
+    if so_parecidos:
+        return parecidos
+    escolhidos = parecidos + [e for e in reversed(lista) if e not in parecidos][: max(0, 6 - len(parecidos))]
+    return escolhidos
+
+
 def montar_texto(p, iniciada):
     agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     # a pergunta vem primeiro: vira o título da conversa no aplicativo Claude
@@ -176,6 +195,16 @@ def montar_texto(p, iniciada):
         af = afinidade()
         if af:
             texto += "\n\nO que você já sabe do André (afinidade construída nas conversas):\n" + "\n".join("- " + x["texto"] for x in af[-60:])
+        ex = exemplos_estilo(p["pergunta"])
+        if ex:
+            texto += ("\n\nRespostas suas que o André marcou como \"é assim que eu gosto\" (siga o mesmo estilo: tom, tamanho, humor e jeito de organizar, "
+                      "principalmente quando o assunto for parecido; não copie o conteúdo nem os dados, que podem estar desatualizados):\n"
+                      + "\n".join(f"- André: {e.get('pergunta','')[:300]}\n  Você: {e.get('resposta','')[:1200]}" for e in ex))
+    if iniciada:  # conversa já em andamento: só os exemplos do mesmo assunto, se houver
+        ex = exemplos_estilo(p["pergunta"], so_parecidos=True)
+        if ex:
+            texto += ("\n\n(Referência de estilo que o André aprovou para assunto parecido; siga o jeito, não o conteúdo:)\n"
+                      + "\n".join(f"- André: {e.get('pergunta','')[:300]}\n  Você: {e.get('resposta','')[:1200]}" for e in ex))
     if painel and not iniciada:
         texto += f"\n\nPainel da gestão (só consulta: use APENAS se a pergunta for sobre isso; não comente o resto por conta própria):\n{painel[:20000]}"
     elif not iniciada:
