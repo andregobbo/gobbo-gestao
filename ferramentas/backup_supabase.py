@@ -102,12 +102,18 @@ def main():
         if "OneDrive" in d and not os.path.isdir(os.path.dirname(d)):
             log(f"OneDrive não encontrado ({d}); só cópia local")
             continue
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, nome), "wb") as f:
-            f.write(cifrado)
-        antigos = sorted(x for x in os.listdir(d) if x.startswith("gobbo-") and x.endswith(".enc"))
-        for x in antigos[:-MANTER]:
-            os.remove(os.path.join(d, x))
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, nome), "wb") as f:
+                f.write(cifrado)
+            antigos = sorted(x for x in os.listdir(d) if x.startswith("gobbo-") and x.endswith(".enc"))
+            for x in antigos[:-MANTER]:
+                os.remove(os.path.join(d, x))
+        except PermissionError:
+            if "OneDrive" not in d:
+                raise
+            # o macOS barra o launchd de gravar no OneDrive; a conferência da tarde copia o arquivo local para lá
+            log(f"aviso: OneDrive bloqueado pelo macOS; {nome} ficou só no Mac (conferência da tarde copia)")
     log(f"OK {nome}: {len(dados)} tabelas, {total} registros, {len(cl)} arquivos do Claude, {len(cifrado) // 1024} KB criptografados")
 
 
