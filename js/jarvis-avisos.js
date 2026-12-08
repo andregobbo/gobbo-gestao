@@ -62,7 +62,7 @@ export async function iniciar(c) {
   if (!cl.getChannels().some(x => x.topic === "realtime:jarvis-avisos")) {
     cl.channel("jarvis-avisos").on("postgres_changes", { event: "INSERT", schema: "public", table: "jarvis_avisos" }, p => {
       const a = p.new; atualizar();
-      if (document.visibilityState === "visible") ctx.responder(`Aviso: ${a.titulo}${a.texto ? ". " + a.texto : ""}`);
+      if (document.visibilityState === "visible" && !(ctx.outroEmUso && ctx.outroEmUso())) ctx.responder(`Aviso: ${a.titulo}${a.texto ? ". " + a.texto : ""}`);
     }).subscribe();
   }
   const n = (await naoLidos()).length;

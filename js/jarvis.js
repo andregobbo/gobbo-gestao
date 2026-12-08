@@ -578,7 +578,7 @@ async function dolarAgora() {
   } catch { return null; }
 }
 async function bomDiaParceiro() {
-  trilha.iniciar(); trilhaNaFala = true; // trilha de fundo do bom dia (some quando ele termina de falar)
+  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; // trilha animada SÓ no bom dia (some quando ele termina de falar)
   const novo = carregarClima(true).catch(() => clima);
   const [c, b, usd] = await Promise.all([clima ? Promise.resolve(clima) : Promise.race([novo, new Promise(r => setTimeout(() => r(clima), 2500))]), briefingDoDia(), dolarAgora()]);
   briefing();
@@ -603,6 +603,9 @@ async function bomDiaParceiro() {
   const lb = lista(b?.lembretes, 3);
   if (lb.length) partes.push("E já te lembrando: " + lb.map(l => `${l.quando}, ${l.titulo}`).join("; ") + ".");
   // a gestão da Gobbo só entra se o André perguntar (pedido de 07/12: responder só o que ele pediu)
+  // fecho palmeirense: próximo jogo e a notícia do clube (pesquisados na rotina das 5h)
+  const pal = typeof b?.palmeiras === "string" ? b.palmeiras : b?.palmeiras?.fala;
+  if (pal) partes.push("E pro palmeirense aqui: " + pal.replace(/^e pro palmeirense aqui:?\s*/i, ""));
   partes.push(b?.fecho || "Bora organizar o dia? O que manda primeiro?");
   return partes.join("\n\n");
 }
@@ -772,12 +775,14 @@ function avisoImediato() {
 async function briefingConversado(txt) {
   const base = await bomDiaParceiro();
   if (sem(txt).split(/\s+/).length < 7 || db.getModo() !== "supabase" || !(await verPonte())) return base;
+  trilhaNaFala = false; trilha.parar(.4); // a música volta junto com a resposta
   avisoImediato();
   const pedido = `${txt}\n\nBRIEFING DE HOJE (preparado na rotina das 5h; é exatamente o que você me trouxe no bom dia de hoje). ` +
     "Entregue esse conteúdo de forma natural, interativa, dinâmica e bem-humorada, como parceiro, reagindo ao que o André disse " +
     "(se ele estiver te mostrando para alguém, cumprimente os convidados e apresente-se rapidinho antes). Use SÓ os dados abaixo, sem inventar " +
-    "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Sem markdown.\n\n" + base;
+    "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Feche com a parte do Palmeiras, se houver. Sem markdown.\n\n" + base;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
+  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
   if (r) { conv.noClaude = true; return r; }
   return base;
 }
@@ -1043,12 +1048,11 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j37";
+const VER_J = "j38";
 function sessaoAudio(tipo) { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
   if (!vozLigada) return false;
-  if (trilha.ligada()) { trilha.iniciar(); trilhaNaFala = true; } // música de fundo em toda fala, como no vídeo
   if (!voz.ligada()) return falarAparelho(texto);
   const id = ++falaId, partes = frases(texto);
   pausarSentinela(); sessaoAudio("playback"); estado("falando");
@@ -1165,6 +1169,7 @@ function ouvir(op = {}) {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
   if (ouvindo) { pararOuvir(); return; }
   liberarVoz(); // o toque no microfone libera a voz no iPhone
+  avisarEmUso(); // os outros aparelhos abertos param de ouvir
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
   recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
@@ -1195,9 +1200,34 @@ function iniciarRec() {
 }
 
 // ---------------- modo sentinela: fica ouvindo e responde quando ouve "Jarvis" ----------------
+// ---------------- aparelhos independentes (Mac × iPhone) ----------------
+// Quando o André usa o JARVIS num aparelho, os outros que estiverem abertos ficam quietos por 2 minutos:
+// não ouvem (microfone e sentinela parados) e não leem avisos em voz alta. Cada aparelho usa o próprio microfone.
+const ID_APARELHO = localStorage.getItem("jarvis_id_aparelho") || (() => { const id = (crypto.randomUUID?.() || String(Math.random()).slice(2)); localStorage.setItem("jarvis_id_aparelho", id); return id; })();
+let canalAparelhos = null, outroEmUsoAte = 0, ultimoAvisoUso = 0;
+const outroEmUso = () => Date.now() < outroEmUsoAte;
+async function ligarCanalAparelhos() {
+  if (db.getModo() !== "supabase" || canalAparelhos) return;
+  const cli = await db.supabase();
+  canalAparelhos = cli.channel("jarvis-aparelhos", { config: { broadcast: { self: false } } })
+    .on("broadcast", { event: "em-uso" }, ({ payload }) => {
+      if (!payload || payload.id === ID_APARELHO) return;
+      outroEmUsoAte = Date.now() + 120000;
+      pausarSentinela();
+      if (ouvindo && rec) { recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); }
+    }).subscribe();
+}
+function avisarEmUso() {
+  outroEmUsoAte = 0; // quem está sendo usado agora é este aparelho
+  if (!canalAparelhos || Date.now() - ultimoAvisoUso < 5000) return;
+  ultimoAvisoUso = Date.now();
+  try { canalAparelhos.send({ type: "broadcast", event: "em-uso", payload: { id: ID_APARELHO, aparelho: trava.aparelho() } }); } catch { /* */ }
+}
+
 let sentinela = false, recSent = null, sentPausada = false;
 function iniciarSentinela() {
   if (!sentinela || sentPausada || recSent || !Rec) return;
+  if (outroEmUso()) { setTimeout(iniciarSentinela, outroEmUsoAte - Date.now() + 500); return; } // o André está usando outro aparelho
   recSent = new Rec(); recSent.lang = "pt-BR"; recSent.continuous = true; recSent.interimResults = false;
   recSent.onresult = e => {
     const frase = e.results[e.results.length - 1][0].transcript;
@@ -1225,6 +1255,7 @@ const ACKS = ["Deixa comigo, André.", "Um segundinho, André.", "Já vejo isso,
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim(); if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
+  avisarEmUso();
   if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
   $("texto").value = "";
   if (trava.emIntruso()) return;
@@ -1376,7 +1407,8 @@ async function iniciar() {
   voz.verificar().then(() => voz.preparar(frasesFixas())).catch(() => {});
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
   carregarNoticias();
-  if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho }).catch(() => {});
+  if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho, outroEmUso }).catch(() => {});
+  ligarCanalAparelhos().catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
   if (new URLSearchParams(location.search).has("avisos")) { history.replaceState(null, "", location.pathname); setTimeout(() => enviar("meus avisos"), 1200); }
   const q = new URLSearchParams(location.search).get("q");

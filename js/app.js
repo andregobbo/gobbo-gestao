@@ -289,16 +289,17 @@ const nConferir = () => (D().pendencias || []).filter(p => p.status !== "ok").le
 const MENU_MOT = [["kanban", "🗂️", "Minhas viagens"], ["diario", "✅", "Diário de bordo"], ["acerto", "💰", "Meu acerto"]];
 // tema: automático (segue o sistema), escuro ou claro – escolha fica neste aparelho
 const temaAtual = () => { try { return localStorage.getItem("gobbo_tema") || "auto"; } catch { return "auto"; } };
-const escuro = () => temaAtual() === "dark" || (temaAtual() === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-function aplicarTema() { const t = temaAtual(); if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", escuro() ? "#0b1422" : "#0a2342"); }
+// visual HUD do JARVIS (pedido do André em 07/12/2026): a plataforma segue o mesmo layout escuro do JARVIS
+const escuro = () => true;
+function aplicarTema() { document.documentElement.dataset.theme = "dark"; document.documentElement.classList.add("hud");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#03060c"); }
 aplicarTema();
-const corLinha = () => (escuro() ? "#e3cc8f" : "#0b2e59");
+const corLinha = () => "#8ff6ff";
 const ROTAS_HOLD = ["holding", "fluxo", "conciliacao", "orcamento", "conferir", "empresa", "contas", "livro", "socios", "dividas", "menu"];
 function layout(rota, titulo, corpo, acoes = "") {
   const menu = socio() ? MENU_SOCIO : MENU_MOT;
   // sócios veem a marca da holding; motoristas trabalham para a Logística
-  const [logo, marca] = socio() ? ["icons/logo.svg", EMPRESA] : ["icons/logo-logistica.png", EMPRESA_LOG];
+  const [logo, marca] = socio() ? ["icons/logo-branco.svg", EMPRESA] : ["icons/logo-logistica.png", EMPRESA_LOG];
   root.innerHTML = `<div class="app">
     <aside class="side"><div class="brand"><img src="${logo}" alt="${esc(marca)}"></div>
       <nav>${menu.map(([r, i, l]) => r === "#sec" ? `<div class="sec">${l === EMPRESA_LOG ? `<img src="icons/logo-logistica.png" alt="" class="sec-logo">` : ""}${l}</div>` : `<a href="#${r}" class="${r === rota ? "on" : ""}"><span>${i}</span>${l}${r === "conferir" && nConferir() ? ` <b class="badge">${nConferir()}</b>` : ""}</a>`).join("")}</nav>
@@ -333,7 +334,7 @@ async function grafico(id, cfg) {
   const el = document.getElementById(id);
   if (!el) return;
   Chart.defaults.font.family = getComputedStyle(document.documentElement).fontFamily;
-  Chart.defaults.color = escuro() ? "#b8c4d6" : "#4b5563"; Chart.defaults.borderColor = escuro() ? "rgba(255,255,255,.08)" : "rgba(0,0,0,.08)";
+  Chart.defaults.color = "#8fb3c7"; Chart.defaults.borderColor = "rgba(0, 229, 255, .09)";
   charts.push(new Chart(el, { ...cfg, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "top" } }, ...cfg.options } }));
 }
 const eixoBRL = { ticks: { callback: v => "R$ " + Number(v).toLocaleString("pt-BR", { notation: "compact" }) } };
@@ -367,12 +368,12 @@ function viewPainel() {
   ligarMes();
   const ac = C.acumuladoDiario(d, S.ym);
   grafico("cAcum", { type: "line", data: { labels: ac.map(x => x.dia), datasets: [
-    { label: "Faturamento", data: ac.map(x => x.fat), borderColor: "#1565c0", backgroundColor: "#1565c0", tension: .25, pointRadius: 0, borderWidth: 3 },
-    { label: "Despesas operacionais", data: ac.map(x => x.desp), borderColor: "#c62828", backgroundColor: "#c62828", tension: .25, pointRadius: 0, borderWidth: 2 }] },
+    { label: "Faturamento", data: ac.map(x => x.fat), borderColor: "#00e5ff", backgroundColor: "#00e5ff", tension: .25, pointRadius: 0, borderWidth: 3 },
+    { label: "Despesas operacionais", data: ac.map(x => x.desp), borderColor: "#ff5468", backgroundColor: "#ff5468", tension: .25, pointRadius: 0, borderWidth: 2 }] },
   options: { scales: { y: eixoBRL } } });
   const g = r.porGrupo.filter(x => x.valor);
   grafico("cGrupo", { type: "bar", data: { labels: g.map(x => x.grupo), datasets: [{ label: "Valor", data: g.map(x => x.valor),
-    backgroundColor: g.map(x => x.grupo === C.GRUPO_SOCIOS ? "#90a4ae" : "#2e9e4f"), borderRadius: 6 }] },
+    backgroundColor: g.map(x => x.grupo === C.GRUPO_SOCIOS ? "#6f8ea3" : "#2ee6a6"), borderRadius: 6 }] },
   options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: eixoBRL } } });
 }
 
@@ -603,16 +604,16 @@ function viewRel() {
       ${linha("(−) Saídas", A.map(m => -m.saidas))}${linha("(=) Saldo do mês", A.map(m => m.entradas - m.saidas), "res")}${linha("(=) Saldo final", fim, "tot")}</table></div>
       <p class="muted" style="font-size:12px">Regime de caixa: aportes e recebimentos que entram na conta; despesas pagas pela empresa (não conta “Pago por sócio” nem “Abatimento”).</p></div>
       <div class="card" style="margin-top:16px"><h3>Saldo de caixa por mês</h3><div class="chart-box"><canvas id="cCaixa"></canvas></div></div>`;
-    setTimeout(() => grafico("cCaixa", { type: "line", data: { labels: C.MES_AB, datasets: [{ label: "Saldo final", data: fim, borderColor: "#1565c0", backgroundColor: "#1565c0", tension: .25, borderWidth: 3 }] }, options: { scales: { y: eixoBRL } } }));
+    setTimeout(() => grafico("cCaixa", { type: "line", data: { labels: C.MES_AB, datasets: [{ label: "Saldo final", data: fim, borderColor: "#00e5ff", backgroundColor: "#00e5ff", tension: .25, borderWidth: 3 }] }, options: { scales: { y: eixoBRL } } }));
   } else if (S.rel === "anual") {
     const A = C.resumoAno(d, S.ano);
     corpo += `<div class="card"><div class="tbl-wrap"><table>${cab}${linha("Faturamento", A.map(m => m.fat), "grp")}${linha("Despesas operacionais", A.map(m => m.custo))}
       ${linha("Lucro", A.map(m => m.lucro), "res")}${d.motoristas.map(mo => linha("  Faturamento – " + mo.nome, C.MESES.map((_, i) => soma(d.fretes.filter(f => f.motorista_id === mo.id && C.noMes(f.data, `${S.ano}-${String(i + 1).padStart(2, "0")}`)), f => f.valor)))).join("")}</table></div></div>
       <div class="card" style="margin-top:16px"><h3>Faturamento, despesas e lucro</h3><div class="chart-box"><canvas id="cAno"></canvas></div></div>`;
     setTimeout(() => grafico("cAno", { type: "bar", data: { labels: C.MES_AB, datasets: [
-      { label: "Faturamento", data: A.map(m => m.fat), backgroundColor: "#1565c0", borderRadius: 4 },
-      { label: "Despesas operacionais", data: A.map(m => m.custo), backgroundColor: "#ef9a9a", borderRadius: 4 },
-      { label: "Lucro", data: A.map(m => m.lucro), type: "line", borderColor: "#2e9e4f", backgroundColor: "#2e9e4f", borderWidth: 3, tension: .25 }] }, options: { scales: { y: eixoBRL } } }));
+      { label: "Faturamento", data: A.map(m => m.fat), backgroundColor: "#00e5ff", borderRadius: 4 },
+      { label: "Despesas operacionais", data: A.map(m => m.custo), backgroundColor: "#ff9aa6", borderRadius: 4 },
+      { label: "Lucro", data: A.map(m => m.lucro), type: "line", borderColor: "#2ee6a6", backgroundColor: "#2ee6a6", borderWidth: 3, tension: .25 }] }, options: { scales: { y: eixoBRL } } }));
   } else if (S.rel === "fechamentos") {
     acoes = `<button class="btn pri" id="novaSem">+ Semana</button>`;
     const sem = [...d.semanas].sort((a, b) => a.inicio.localeCompare(b.inicio));
@@ -868,7 +869,7 @@ function viewDiario() {
 // =====================================================================
 const nomeEmp = id => D().empresas?.find(e => e.id === id)?.nome || (id ? id : "—");
 const curtoEmp = id => ({ holding: "Holding", logistica: "Logística", sky_cl: "SkyFit C. Limpo", sky_morato: "SkyFit Morato", familia: "Família" }[id] || nomeEmp(id));
-const corEmp = id => D().empresas?.find(e => e.id === id)?.cor || "#90a4ae";
+const corEmp = id => D().empresas?.find(e => e.id === id)?.cor || "#6f8ea3";
 const nomeSoc = id => D().socios?.find(s => s.id === id)?.nome || ({ andre: "André", nicolas: "Nicolas", leonardo: "Leonardo" }[id] || id || "");
 const nomePagador = p => (!p ? "" : H.SOCIOS_ID.includes(p) ? nomeSoc(p) : curtoEmp(p));
 const empOpts = (todas = false) => [...(todas ? [["", "Todas as empresas"]] : []), ...[...(D().empresas || [])].sort((a, b) => n(a.ordem) - n(b.ordem)).map(e => [e.id, e.nome])];
@@ -1334,13 +1335,13 @@ function viewFluxo() {
   document.querySelectorAll("a[data-mid]").forEach(a => a.onclick = e => { e.preventDefault(); editarMov(d.movimentos.find(m => m.id === a.dataset.mid)); });
   grafico("cFxP", { data: { labels: sem.map(w => dataBR(w.de).slice(0, 5)), datasets: [
     { type: "line", label: "Saldo acumulado", data: sem.map(w => w.saldo), borderColor: corLinha(), backgroundColor: corLinha(), tension: .25, yAxisID: "y" },
-    { type: "bar", label: "Entradas", data: sem.map(w => w.ent), backgroundColor: "#2e9e4f", borderRadius: 4 },
-    { type: "bar", label: "Saídas", data: sem.map(w => -w.sai), backgroundColor: "#c62828", borderRadius: 4 }] }, options: { scales: { y: eixoBRL } } });
+    { type: "bar", label: "Entradas", data: sem.map(w => w.ent), backgroundColor: "#2ee6a6", borderRadius: 4 },
+    { type: "bar", label: "Saídas", data: sem.map(w => -w.sai), backgroundColor: "#ff5468", borderRadius: 4 }] }, options: { scales: { y: eixoBRL } } });
   grafico("cFxR", { data: { labels: real.map(x => C.MES_AB[Number(x.ym.slice(5)) - 1] + "/" + x.ym.slice(2, 4)), datasets: [
     { type: "line", label: "Operacional líquido", data: real.map(x => x.ent - x.sai), borderColor: corLinha(), backgroundColor: corLinha(), tension: .25 },
-    { type: "bar", label: "Entradas", data: real.map(x => x.ent), backgroundColor: "#2e9e4f", borderRadius: 4 },
-    { type: "bar", label: "Saídas", data: real.map(x => -x.sai), backgroundColor: "#c62828", borderRadius: 4 },
-    { type: "bar", label: "Financiamento (líq.)", data: real.map(x => x.fin), backgroundColor: "#c9a23f", borderRadius: 4 }] }, options: { scales: { y: eixoBRL } } });
+    { type: "bar", label: "Entradas", data: real.map(x => x.ent), backgroundColor: "#2ee6a6", borderRadius: 4 },
+    { type: "bar", label: "Saídas", data: real.map(x => -x.sai), backgroundColor: "#ff5468", borderRadius: 4 },
+    { type: "bar", label: "Financiamento (líq.)", data: real.map(x => x.fin), backgroundColor: "#ffc24b", borderRadius: 4 }] }, options: { scales: { y: eixoBRL } } });
 }
 
 
@@ -1571,7 +1572,7 @@ function telaSemBanco() {
   document.getElementById("again").onclick = () => iniciar();
 }
 
-const VERSAO = "v35";
+const VERSAO = "v36";
 const perfilSalvo = () => { try { return JSON.parse(localStorage.getItem("gobbo_perfil") || "null"); } catch { return null; } };
 // erro inesperado em qualquer tela: avisa sem derrubar o app e registra para diagnóstico
 window.addEventListener("error", ev => db.registrarErro("tela", ev.error || ev.message, VERSAO));

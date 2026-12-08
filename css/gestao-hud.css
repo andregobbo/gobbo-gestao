@@ -1,0 +1,119 @@
+/* Gobbo Gestão no visual do J.A.R.V.I.S. (pedido do André em 07/12/2026): mesmo HUD escuro, ciano e vidro do JARVIS,
+   sem mudar nenhuma informação ou função da plataforma. Carregado depois do app.css, por cima dele. */
+:root.hud, :root.hud[data-theme="dark"] {
+  color-scheme: dark;
+  --fundo: #03060c; --vidro: rgba(9, 22, 36, .72); --vidro2: rgba(4, 13, 24, .86);
+  --ciano: #00e5ff; --ciano2: #8ff6ff; --borda: rgba(0, 229, 255, .16); --borda2: rgba(0, 229, 255, .32);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --bg: #03060c; --card: rgba(9, 22, 36, .72); --line: rgba(0, 229, 255, .14); --zebra: rgba(0, 229, 255, .025); --col: rgba(6, 16, 28, .62);
+  --ink: #d4eefc; --muted: #6f8ea3; --title: #8ff6ff; --navy: rgba(4, 12, 22, .94);
+  --blue: #00e5ff; --blue-l: rgba(0, 229, 255, .09); --green: #2ee6a6; --green-d: #2ee6a6; --green-l: rgba(46, 230, 166, .1);
+  --red: #ff5468; --red-l: rgba(255, 84, 104, .1); --orange: #ffc24b; --orange-l: rgba(255, 194, 75, .1);
+  --shadow: 0 0 0 1px rgba(0, 229, 255, .14), 0 8px 24px rgba(0, 0, 0, .35);
+}
+.hud body { background:
+  radial-gradient(1000px 640px at 60% 30%, rgba(0, 229, 255, .09), transparent 70%),
+  repeating-linear-gradient(0deg, rgba(0, 229, 255, .022) 0 1px, transparent 1px 36px),
+  repeating-linear-gradient(90deg, rgba(0, 229, 255, .022) 0 1px, transparent 1px 36px), #03060c;
+  background-attachment: fixed; color: var(--ink); font-size: 14px; -webkit-font-smoothing: antialiased; }
+.hud a { color: var(--ciano); }
+.hud ::selection { background: rgba(0, 229, 255, .3); }
+
+/* ---------- menu lateral ---------- */
+.hud .side { background: var(--vidro2); border-right: 1px solid var(--borda); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.hud .side .brand { background: transparent; border-bottom: 1px solid var(--borda); padding: 16px 16px 14px; }
+.hud .side .brand img { filter: drop-shadow(0 0 10px rgba(0, 229, 255, .25)); }
+.hud .side nav a { color: #a9c6d8; border: 1px solid transparent; font-size: 14px; }
+.hud .side nav a:hover { background: rgba(0, 229, 255, .06); border-color: var(--borda); color: var(--ink); }
+.hud .side nav a.on { background: rgba(0, 229, 255, .1); color: var(--ciano2); border-color: var(--borda2); box-shadow: inset 3px 0 0 var(--ciano), 0 0 14px rgba(0, 229, 255, .12); }
+.hud .side nav .sec { font: 600 10px var(--mono); letter-spacing: .2em; color: var(--ciano); opacity: .8; }
+.hud .side nav .sec .sec-logo { background: rgba(255, 255, 255, .92); }
+.hud .side .user { border-top: 1px solid var(--borda); color: var(--muted); font: 12px var(--mono); }
+.hud .side .user button { border-color: var(--borda2); color: var(--ciano2); background: rgba(0, 229, 255, .05); }
+.hud .side .user .tema { display: none; } /* o visual agora é sempre o do JARVIS */
+
+/* ---------- topo ---------- */
+.hud .topbar { border-bottom: 1px solid var(--borda); padding-bottom: 12px; }
+.hud .topbar h1 { font: 600 15px/1.25 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ciano2); text-shadow: 0 0 14px rgba(0, 229, 255, .35); }
+.hud .mobile-top { background: var(--vidro2); border-bottom: 1px solid var(--borda2); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.hud .demo-flag { background: transparent; color: var(--orange); border-color: var(--orange); font: 600 10px var(--mono); letter-spacing: .15em; }
+
+/* ---------- cartões e indicadores ---------- */
+.hud .card { background: var(--vidro); border: 1px solid var(--borda); box-shadow: none; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.hud .card h3 { font: 600 11px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--ciano); border-bottom: 1px solid var(--borda); }
+.hud .kpi { background: var(--vidro); border: 1px solid var(--borda); border-top: 2px solid var(--ciano); box-shadow: 0 0 18px rgba(0, 229, 255, .05); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.hud .kpi .t { font: 600 10px var(--mono); letter-spacing: .16em; color: var(--muted); }
+.hud .kpi .v { font-family: var(--mono); color: var(--ciano2); font-weight: 600; }
+.hud .kpi.red { border-top-color: var(--red); } .hud .kpi.red .v { color: #ff8a98; }
+.hud .kpi.green, .hud .kpi.gd { border-top-color: var(--green); } .hud .kpi.green .v, .hud .kpi.gd .v { color: #7ff3c8; }
+.hud .kpi.orange { border-top-color: var(--orange); } .hud .kpi.orange .v { color: #ffd27a; }
+.hud .kpi.navy { border-top-color: #b48cff; }
+.hud .card.aviso { background: var(--orange-l); border-color: rgba(255, 194, 75, .35); border-left: 4px solid var(--orange); }
+.hud a.aviso-ok { background: var(--red-l); border-color: rgba(255, 84, 104, .35); }
+.hud .cmp > div { background: rgba(0, 229, 255, .04); border: 1px solid var(--borda); }
+.hud .cmp b { font-family: var(--mono); color: var(--ciano2); }
+.hud .barra i { background: linear-gradient(90deg, #0098b3, var(--ciano)); box-shadow: 0 0 8px rgba(0, 229, 255, .4); }
+
+/* ---------- botões e campos ---------- */
+.hud .btn { background: rgba(3, 12, 22, .7); border-color: var(--borda); color: var(--ciano2); font-weight: 600; }
+.hud .btn:hover { border-color: var(--ciano); box-shadow: 0 0 10px rgba(0, 229, 255, .2); }
+.hud .btn.pri { background: var(--ciano); border-color: var(--ciano); color: #021018; }
+.hud .btn.pri:hover { background: #5cefff; }
+.hud .btn.ok { background: var(--green); border-color: var(--green); color: #02140d; }
+.hud .btn.del { color: var(--red); border-color: rgba(255, 84, 104, .4); }
+.hud .sel, .hud .inp, .hud .fld input, .hud .fld select, .hud .fld textarea, .hud .perg textarea {
+  background: rgba(3, 10, 18, .8); border: 1px solid var(--borda); color: var(--ink); }
+.hud .fld input:focus, .hud .fld select:focus, .hud .fld textarea:focus, .hud .inp:focus, .hud .sel:focus {
+  outline: none; border-color: var(--ciano); box-shadow: 0 0 0 3px rgba(0, 229, 255, .15); }
+.hud .fld label { font: 600 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.hud select option { background: #07121e; color: var(--ink); }
+.hud input[type="month"], .hud input[type="date"] { color-scheme: dark; }
+.hud .tabs button, .hud .seg { background: rgba(3, 12, 22, .7); border-color: var(--borda); color: var(--muted); }
+.hud .tabs button.on, .hud .seg button.on { background: rgba(0, 229, 255, .12); color: var(--ciano2); border-color: var(--borda2); box-shadow: 0 0 10px rgba(0, 229, 255, .15); }
+.hud .seg button { color: var(--muted); }
+.hud .pill { background: rgba(0, 229, 255, .1); color: var(--ciano2); font-family: var(--mono); font-size: 11px; }
+.hud .pill.g { background: var(--green-l); color: #7ff3c8; } .hud .pill.r { background: var(--red-l); color: #ff8a98; } .hud .pill.o { background: var(--orange-l); color: #ffd27a; }
+.hud kbd { background: transparent; border-color: var(--borda); color: var(--muted); }
+.hud .jv-btn { background: rgba(0, 229, 255, .08); border-color: var(--borda2); color: var(--ciano2); }
+
+/* ---------- tabelas ---------- */
+.hud table { font-size: 13.5px; }
+.hud th { background: rgba(4, 14, 26, .96); color: var(--ciano); font: 600 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; border-bottom: 1px solid var(--borda2); }
+.hud td { border-bottom: 1px solid rgba(0, 229, 255, .07); }
+.hud td.num { font-family: var(--mono); font-size: 13px; }
+.hud tr.clk:hover td { background: rgba(0, 229, 255, .07); }
+.hud tr.tot td, .hud tr.grp td { background: rgba(0, 229, 255, .08); color: var(--ciano2); }
+.hud tr.res td { background: var(--green-l); color: #7ff3c8; }
+.hud .fx.clk { background: rgba(0, 229, 255, .06); }
+.hud .fx b { color: var(--ciano2); font-family: var(--mono); }
+
+/* ---------- quadros (kanban) ---------- */
+.hud .col { background: var(--col); border: 1px solid var(--borda); }
+.hud .col-h { color: var(--ciano2); font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; border-bottom-width: 2px; }
+.hud .kc { background: rgba(9, 22, 36, .9); border: 1px solid var(--borda); border-left: 3px solid var(--ciano); box-shadow: none; }
+.hud .kc .l1 .v { color: var(--ciano2); font-family: var(--mono); }
+.hud .kc.sergio, .hud .kc.ok { border-left-color: var(--green); } .hud .kc.venc { border-left-color: var(--red); } .hud .kc.p7 { border-left-color: var(--orange); }
+.hud .sortable-chosen { box-shadow: 0 0 18px rgba(0, 229, 255, .3); }
+
+/* ---------- janelas, avisos e botão + ---------- */
+.hud .modal { background: rgba(1, 4, 9, .72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.hud .modal .box { background: rgba(7, 18, 30, .97); border: 1px solid var(--borda2); box-shadow: 0 0 40px rgba(0, 229, 255, .12), 0 20px 50px rgba(0, 0, 0, .6); }
+.hud .modal .hd, .hud .modal .ft { background: rgba(7, 18, 30, .98); border-color: var(--borda); }
+.hud .modal .hd h2 { font: 600 14px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ciano2); }
+.hud .x { color: var(--muted); }
+.hud .toast { background: rgba(7, 18, 30, .96); border: 1px solid var(--borda2); color: var(--ciano2); box-shadow: 0 0 20px rgba(0, 229, 255, .2); }
+.hud .toast.err { background: rgba(60, 10, 18, .95); border-color: var(--red); color: #ffb3bc; }
+.hud .fab { background: #03060c; color: var(--ciano2); border: 2px solid var(--ciano); box-shadow: 0 0 22px rgba(0, 229, 255, .45); }
+.hud .ck-it { color: var(--ink); } .hud .ck-it:hover, .hud .ck-it:focus { background: rgba(0, 229, 255, .08); }
+.hud .badge { background: var(--red); box-shadow: 0 0 8px rgba(255, 84, 104, .6); }
+.hud .orc-b { background: rgba(0, 229, 255, .1); } .hud .orc-b i { background: var(--green); }
+.hud .perg { border-color: var(--borda); background: rgba(9, 22, 36, .5); }
+
+/* ---------- celular: barra de baixo no estilo das abas do JARVIS ---------- */
+@media (max-width: 860px) {
+  .hud .bottom { background: var(--vidro2); border-top: 1px solid var(--borda2); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .hud .bottom a { color: var(--muted); font-family: var(--mono); letter-spacing: .04em; }
+  .hud .bottom a.on { color: var(--ciano2); background: rgba(0, 229, 255, .1); box-shadow: inset 0 2px 0 var(--ciano); }
+  .hud .topbar h1 { font-size: 14px; }
+  .hud .card h3 { letter-spacing: .1em; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+}
