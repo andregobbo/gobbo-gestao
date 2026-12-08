@@ -9,6 +9,7 @@ import * as avisos from "./jarvis-avisos.js";
 import * as voz from "./jarvis-voz.js";
 import * as trilha from "./jarvis-trilha.js";
 import * as spotify from "./jarvis-spotify.js";
+import * as yt from "./jarvis-youtube.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -1591,6 +1592,7 @@ let trilhaNaFala = false;
 function aoTerminarFala() {
   legenda(""); estado("pronto");
   if (trilhaNaFala) { trilhaNaFala = false; trilha.parar(); }
+  if (ytFundo) { ytFundo = false; yt.parar(); } // terminou o bom dia: a música sai em fade
   if (Date.now() < spotifyFundoAte) spotify.comando("continua")?.catch(() => {}); // se a fala pausou o Spotify, ele volta
   if (reuniao && !reuniao.rec) { setTimeout(ouvirReuniao, 400); return; } // modo reunião: começa a anotar quando ele termina de falar
   if (escutarDepois && Rec && !document.hidden && document.documentElement.classList.contains("conversando")) { escutarDepois = false; setTimeout(() => { if (!ouvindo && escutaAuto) ouvir({ auto: true }); }, 350); } else { escutarDepois = false; escutaAuto = false; retomarSentinela(); }
@@ -1607,7 +1609,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j80";
+const VER_J = "j81";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1628,21 +1630,23 @@ function soltarFala(atraso = 0) {
 // Bom dia e briefing: SÓ o Back in Black no Spotify (pedido do André, 08/12: nada de outra música). Se o Spotify não
 // der, o JARVIS fala sem música, nunca com a trilha gerada no aparelho.
 function semMusica(atraso) { spotifyFundoAte = 0; soltarFala(atraso); }
+// 08/12 (pedido do André: automático, sem abrir app): 1º o player oficial do YouTube escondido no próprio JARVIS
+// (instantâneo); se o aparelho não deixar, o Spotify, se já estiver aberto em algum aparelho; senão, fala sem música.
+let ytFundo = false;
 function trilhaBomDia() {
-  if (!trilha.ligada()) return;
-  if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
+  if (!trilha.ligada()) return; // "sem música"
+  if (Date.now() < spotifyFundoAte || yt.tocando()) return; // já está tocando
   prenderFala = true;
-  let desistiu = false; // Spotify não respondeu a tempo: fala sem música e não troca mais de app
-  soltaTimer = setTimeout(() => { desistiu = true; semMusica(0); }, 6000);
-  // Spotify aberto no iPhone: toca direto. Fechado: abre o app do Spotify já tocando o Back in Black; o André volta
-  // em "◀ JARVIS" e a voz entra por cima (escolha do André, 08/12).
-  spotify.tocarAbertura({ abrirApp: ehIOS, podeAbrir: () => !desistiu }).then(res => {
-    if (res === "tocando") { spotifyFundoAte = Date.now() + 5 * 60000; if (!prenderFala) return; clearTimeout(soltaTimer); sessaoAudio("playback"); soltarFala(2200); }
-    else if (res === "abrindo") {
-      clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; esperarVolta = true;
-      soltaTimer = setTimeout(() => { if (esperarVolta && !document.hidden) semMusica(0); }, 6000); // o app não abriu
-    } else if (prenderFala) { clearTimeout(soltaTimer); semMusica(0); }
-  }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); semMusica(0); } });
+  let feito = false;
+  const soltar = ms => { if (feito) return; feito = true; clearTimeout(soltaTimer); soltarFala(ms); };
+  soltaTimer = setTimeout(() => soltar(0), 5000); // nunca deixa o André esperando
+  sessaoAudio("playback");
+  yt.tocar(45).then(ok => {
+    if (ok) { ytFundo = true; soltar(2600); return; } // o riff entra e a voz vem por cima
+    return spotify.tocarAbertura({ abrirApp: false }).then(res => {
+      if (res === "tocando") { spotifyFundoAte = Date.now() + 5 * 60000; soltar(2200); } else soltar(0);
+    });
+  }).catch(() => soltar(0));
 }
 let perguntaInterrompida = "";
 document.addEventListener("visibilitychange", () => {
@@ -1690,6 +1694,7 @@ function falar(texto) {
   if (!voz.ligada()) return falarAparelho(texto);
   const id = ++falaId, partes = blocosVoz(frases(texto));
   pausarSentinela(); sessaoAudio("playback"); estado("falando");
+  if (ytFundo) yt.volume(16); // a música abaixa para a voz (onde o aparelho deixa)
   if (!ackAtivo && "speechSynthesis" in window) speechSynthesis.cancel();
   const pulso = setInterval(() => { if (voz.falando()) planeta.pulso(.45 + Math.random() * .4); }, 170);
   voz.falar(partes, { esperar: ackAtivo,
@@ -1744,6 +1749,7 @@ function falarAckAparelho(t) {
 }
 /** Interrompe o JARVIS no meio da fala. */
 function calar() {
+  if (ytFundo) { ytFundo = false; yt.parar(); }
   const neural = voz.falando(), aparelho = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!neural && !aparelho) return false;
   if (!ackAtivo && ultimaFala) registrarSituacao("cortou_a_fala", { tamanho: ultimaFala.length, inicio: ultimaFala.slice(0, 160) }); // longa demais? fora de hora?
@@ -2160,6 +2166,8 @@ async function iniciar() {
     else return telaAviso("Não consegui carregar os dados (" + esc(e.message) + "). <a href=''>Tentar de novo</a>");
   }
   spotify.iniciar({ db, pedir: pedirChave });
+  setTimeout(() => yt.preparar().catch(() => {}), 1500); // player oficial do YouTube pronto para o bom dia
+  ["touchend", "click"].forEach(ev => document.addEventListener(ev, yt.destravar, { passive: true })); // 1º toque libera o som no iPhone
   spotify.tratarRetorno().then(r => { if (r) setTimeout(() => responder(r), 900); }).catch(() => {});
   seg.iniciar({ db, D, aparelho: trava.aparelho,
     aoCoacao: () => { document.documentElement.classList.add("coacao"); $("briefing").hidden = true; },
