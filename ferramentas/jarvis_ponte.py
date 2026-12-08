@@ -301,6 +301,224 @@ def fmt_estilo(ex):
     return out
 
 
+# ---- reserva do Google: quando o limite do Claude acaba, o JARVIS responde pelo Gemini (camada gratuita) ----
+# Vai para o Google SÓ a pergunta e as últimas falas da conversa: nada do painel da Gobbo nem da afinidade
+# (na camada gratuita o Google pode usar o conteúdo para melhorar os produtos dele).
+GEMINI_MODELOS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+GEMINI_SISTEMA = """Você é o J.A.R.V.I.S., assistente pessoal de André Gobbo (Americana-SP), respondendo em português do Brasil.
+Agora você está no modo reserva (o cérebro principal está ocupado), mas o André deve sentir o mesmo JARVIS: parceiro, amigo de confiança,
+descontraído, bem-humorado e direto ao ponto. Trate-o por "André" (nunca "senhor"). Responda SÓ o que ele perguntou, começando pela resposta
+direta; perguntas simples em 1 a 4 frases, análises em até 10 frases. Texto corrido, sem markdown, sem asteriscos, sem links (a resposta é
+lida em voz alta). Para fatos atuais use as manchetes do Google Notícias que vierem junto (cite o veículo); se não houver dado confiável,
+diga com sinceridade que vai confirmar quando o cérebro principal voltar. Nunca invente números. Você não tem acesso aos dados da empresa
+nem executa ações (pagamentos, mensagens, alterações): se ele pedir isso, diga que fica registrado para o Claude fazer assim que voltar.
+Não termine perguntando se ele precisa de mais alguma coisa."""
+
+
+def segredo_banco(nome):
+    try:
+        r = api("GET", f"/rest/v1/jarvis_segredos?nome=eq.{nome}&select=valor")
+        return (r[0]["valor"] if r else "") or ""
+    except Exception:  # noqa
+        return ""
+
+
+def noticias_google(pergunta, n=6):
+    """Manchetes recentes do Google Notícias sobre o assunto (grátis, sem chave)."""
+    import xml.etree.ElementTree as ET
+    q = re.sub(r"^\s*(jarvis[\s,]*)", "", pergunta, flags=re.I)[:160] + " when:14d"
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q, "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"})
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 jarvis"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raiz = ET.fromstring(r.read())
+        itens = []
+        for it in raiz.iter("item"):
+            tit = (it.findtext("title") or "").strip()
+            fonte = (it.findtext("source") or "").strip()
+            data = (it.findtext("pubDate") or "")[:16]
+            if tit:
+                itens.append(f"- {tit} ({fonte}, {data})")
+            if len(itens) >= n:
+                break
+        return "\n".join(itens)
+    except Exception as e:  # noqa
+        log(f"google notícias falhou: {type(e).__name__}")
+        return ""
+
+
+def _textos(o):
+    """Junta os textos da resposta do Gemini (formato generateContent ou interactions)."""
+    if isinstance(o, dict):
+        if o.get("thought"):
+            return []
+        out = [o["text"]] if isinstance(o.get("text"), str) else []
+        for k, v in o.items():
+            if k not in ("text", "usageMetadata", "usage") and isinstance(v, (dict, list)):
+                out += _textos(v)
+        return out
+    if isinstance(o, list):
+        return [t for x in o for t in _textos(x)]
+    return []
+
+
+def perguntar_gemini(p):
+    chave = segredo_banco("gemini")
+    if not chave:
+        return None
+    hist = "\n".join(("André: " if m.get("role") == "user" else "JARVIS: ") + str(m.get("content", ""))[:800]
+                     for m in (p.get("historico") or [])[-6:])
+    manchetes = noticias_google(p["pergunta"])
+    agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
+    entrada = (f"{p['pergunta']}\n\n(Agora: {agora}, horário de São Paulo.)"
+               + (f"\n\nConversa até aqui:\n{hist}" if hist else "")
+               + (f"\n\nManchetes recentes do Google Notícias sobre o assunto (use se ajudar):\n{manchetes}" if manchetes else ""))
+    if p.get("_sextou"):
+        entrada += "\n\n(Hoje é clima de sextou: responda com energia de sexta-feira, animado, com um comentário leve sobre o fim de semana chegando.)"
+    corpo = {"systemInstruction": {"parts": [{"text": GEMINI_SISTEMA}]},
+             "contents": [{"role": "user", "parts": [{"text": entrada}]}],
+             "generationConfig": {"maxOutputTokens": 1500}}
+    for modelo in GEMINI_MODELOS:
+        try:
+            req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+                                         data=json.dumps(corpo).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "x-goog-api-key": chave})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                d = json.loads(r.read().decode())
+            txt = " ".join(t.strip() for t in _textos(d.get("candidates") or d) if t.strip()).strip()
+            txt = re.sub(r"\*+|#+ ", "", txt)
+            if txt:
+                log(f"gemini ok {p['id'][:8]} {modelo}")
+                return txt
+        except urllib.error.HTTPError as e:
+            log(f"gemini {modelo} HTTP {e.code}")
+            if e.code in (400, 401, 403):
+                break
+        except Exception as e:  # noqa
+            log(f"gemini {modelo} {type(e).__name__}")
+    return None
+
+
+def registrar_google(p, resposta):
+    """Guarda o que foi respondido pelo Google para o Claude ficar sabendo quando o limite voltar."""
+    try:
+        r = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_respostas_google&select=texto")
+        lista = json.loads(r[0]["texto"]) if r else []
+        lista.append({"em": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"), "pergunta": p["pergunta"][:800],
+                      "resposta": resposta[:2500], "registrada": False})
+        api("POST", "/rest/v1/notas_internas?on_conflict=chave", {"chave": "jarvis_respostas_google",
+            "texto": json.dumps(lista[-80:], ensure_ascii=False), "atualizado_em": agora_iso()}, {"Prefer": "resolution=merge-duplicates"})
+    except Exception as e:  # noqa
+        log(f"registro google erro {type(e).__name__}")
+
+
+def google_pendentes():
+    try:
+        r = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_respostas_google&select=texto")
+        lista = json.loads(r[0]["texto"]) if r else []
+        return lista, [x for x in lista if not x.get("registrada")]
+    except Exception:  # noqa
+        return [], []
+
+
+def marcar_google_registradas(lista):
+    try:
+        for x in lista:
+            x["registrada"] = True
+        api("POST", "/rest/v1/notas_internas?on_conflict=chave", {"chave": "jarvis_respostas_google",
+            "texto": json.dumps(lista[-80:], ensure_ascii=False), "atualizado_em": agora_iso()}, {"Prefer": "resolution=merge-duplicates"})
+    except Exception:  # noqa
+        pass
+
+
+# ---- CÉREBRO: base de conhecimento do André, da holding e das empresas (public.cerebro_notas, só sócios) ----
+# Ensinar: "guarda isso no cérebro" (texto ou anexos) → o Claude lê, destila e devolve linhas CEREBRO: {json}.
+# Lembrar: a cada pergunta, as notas mais ligadas ao assunto vão junto para o Claude.
+CEREBRO_INSTRUCAO = """
+
+MODO CÉREBRO (pedido do André): ele quer ENSINAR isto ao Cérebro, a base de conhecimento dele, da holding e das empresas.
+Leia tudo com atenção (o texto e todos os anexos), destile o que vale guardar e organize em notas no método PARA:
+projeto (algo com objetivo e prazo), area (responsabilidade contínua: financeiro, frota, pessoas, jurídico, comercial…),
+recurso (referência, tema, aprendizado, processo) ou arquivo (histórico concluído). Prefira poucas notas boas (1 a 5) a muitas rasas.
+No FIM da resposta, escreva UMA linha por nota, cada uma começando com "CEREBRO: " seguida de um JSON numa linha só:
+CEREBRO: {"titulo": "...", "tipo": "projeto|area|recurso|arquivo", "dono": "<a quem pertence: André, Holding Gobbo Participações ou o nome da empresa>", "tags": ["3 a 6 palavras-chave"], "resumo": "2 a 4 frases", "conteudo": "o conhecimento destilado e completo, organizado, até uns 3000 caracteres", "ligacoes": ["títulos EXATOS de notas já existentes que se relacionam"]}
+Se o assunto já existir no Cérebro (mesmo título), use o mesmo título: a nota é atualizada com o novo conhecimento.
+Nunca guarde senhas, códigos de acesso, números de cartão ou de conta bancária.
+Antes dessas linhas, responda ao André em 2 a 4 frases, no seu jeito: o que aprendeu e onde guardou (e as ligações que fez)."""
+
+
+def _norm(x):
+    return re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFD", (x or "").lower()).encode("ascii", "ignore").decode())
+
+
+def cerebro_indice():
+    try:
+        return api("GET", "/rest/v1/cerebro_notas?select=id,titulo,tipo,dono,tags,resumo&order=atualizado_em.desc&limit=400") or []
+    except Exception:  # noqa
+        return []
+
+
+def cerebro_relevantes(pergunta, n=4):
+    """Notas do Cérebro mais ligadas à pergunta (palavras em comum no título, tags e resumo)."""
+    ws = {w for w in _norm(pergunta).split() if len(w) > 3}
+    if not ws:
+        return []
+    idx = cerebro_indice()
+    nota = lambda c: 3 * len(ws & set(_norm(c["titulo"]).split())) + 2 * len(ws & set(_norm(" ".join(c.get("tags") or [])).split())) \
+        + len(ws & set(_norm(c.get("resumo")).split()))
+    sel = [c for c in sorted(idx, key=nota, reverse=True) if nota(c) >= 2][:n]
+    if not sel:
+        return []
+    try:
+        ids = ",".join(c["id"] for c in sel)
+        return api("GET", f"/rest/v1/cerebro_notas?id=in.({ids})&select=titulo,tipo,dono,resumo,conteudo") or []
+    except Exception:  # noqa
+        return []
+
+
+def cerebro_guardar(linhas):
+    """Grava (ou atualiza pelo título) as notas que o Claude destilou e liga com as já existentes, nos dois sentidos."""
+    idx = cerebro_indice()
+    por_titulo = {_norm(c["titulo"]).strip(): c for c in idx}
+    gravadas = 0
+    for ln in linhas:
+        try:
+            n = json.loads(ln.strip())
+        except Exception:  # noqa
+            continue
+        tit = str(n.get("titulo") or "").strip()[:160]
+        if not tit:
+            continue
+        tipo = n.get("tipo") if n.get("tipo") in ("projeto", "area", "recurso", "arquivo") else "recurso"
+        ligs = [por_titulo[_norm(t).strip()]["id"] for t in (n.get("ligacoes") or []) if _norm(t).strip() in por_titulo]
+        dados = {"titulo": tit, "tipo": tipo, "dono": str(n.get("dono") or "André")[:120],
+                 "tags": [str(t)[:40] for t in (n.get("tags") or [])][:8], "resumo": str(n.get("resumo") or "")[:1200],
+                 "conteudo": str(n.get("conteudo") or "")[:12000], "fonte": "JARVIS " + datetime.date.today().strftime("%d/%m/%Y"),
+                 "atualizado_em": agora_iso()}
+        try:
+            existe = por_titulo.get(_norm(tit).strip())
+            if existe:
+                antigo = api("GET", f"/rest/v1/cerebro_notas?id=eq.{existe['id']}&select=conteudo,ligacoes")[0]
+                if antigo.get("conteudo") and antigo["conteudo"] not in dados["conteudo"]:
+                    dados["conteudo"] = (dados["conteudo"] + "\n\n— Antes —\n" + antigo["conteudo"])[:12000]
+                dados["ligacoes"] = list(dict.fromkeys((antigo.get("ligacoes") or []) + [x for x in ligs if x != existe["id"]]))
+                api("PATCH", f"/rest/v1/cerebro_notas?id=eq.{existe['id']}", dados)
+                nid = existe["id"]
+            else:
+                dados["ligacoes"] = ligs
+                nid = api("POST", "/rest/v1/cerebro_notas", dados, {"Prefer": "return=representation"})[0]["id"]
+                por_titulo[_norm(tit).strip()] = {"id": nid, "titulo": tit}
+            for outro in ligs:  # ligação de volta
+                o = api("GET", f"/rest/v1/cerebro_notas?id=eq.{outro}&select=ligacoes")
+                if o and nid not in (o[0].get("ligacoes") or []):
+                    api("PATCH", f"/rest/v1/cerebro_notas?id=eq.{outro}", {"ligacoes": (o[0].get("ligacoes") or []) + [nid]})
+            gravadas += 1
+        except Exception as e:  # noqa
+            log(f"cérebro erro {type(e).__name__}: {str(e)[:120]}")
+    log(f"cérebro +{gravadas}")
+    return gravadas
+
+
 def montar_texto(p, iniciada):
     agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     # a pergunta vem primeiro: vira o título da conversa no aplicativo Claude
@@ -324,6 +542,10 @@ def montar_texto(p, iniciada):
                          for m in (p.get("historico") or [])[-10:])
         if hist:
             texto += f"\n\nConversa até aqui no JARVIS:\n{hist}"
+    rel = cerebro_relevantes(p["pergunta"])
+    if rel:
+        texto += ("\n\nDO CÉREBRO (base de conhecimento que o André te ensinou; use se ajudar a responder, sem despejar o resto):\n"
+                  + "\n".join(f"- {c['titulo']} [{c['tipo']} · {c['dono']}]: {c['resumo']}\n  {str(c.get('conteudo') or '')[:1500]}" for c in rel))
     return texto
 
 
@@ -335,6 +557,8 @@ def tratar(p):
     t0 = time.time()
     if str(p.get("pergunta", "")).startswith("[SEXTOU] "):  # modo sextou (sexta-feira ou pedido do André)
         p["pergunta"] = p["pergunta"][9:]; p["_sextou"] = True
+    if str(p.get("pergunta", "")).startswith("[CEREBRO] "):  # "guarda isso no cérebro": ensinar a base de conhecimento
+        p["pergunta"] = p["pergunta"][10:]; p["_cerebro"] = True
     cid = p.get("conversa") or p["id"]
     est = estado(cid)
     try:
@@ -354,8 +578,23 @@ def tratar(p):
         if p.get("_sextou"):
             texto += ("\n\n(MODO SEXTOU: hoje é sexta ou o André pediu o clima de sextou. Responda com energia de sexta-feira: animado, descontraído, "
                       "com um comentário de que sextou e o fim de semana tá chegando, ligado ao assunto, como no vídeo de referência; a resposta continua completa e precisa.)")
+        if p.get("_cerebro"):
+            idx = cerebro_indice()
+            texto += CEREBRO_INSTRUCAO + ("\n\nNotas que já existem no Cérebro (título · tipo · dono):\n"
+                                          + "\n".join(f"- {c['titulo']} · {c['tipo']} · {c['dono']}" for c in idx[:200]) if idx else "\n\n(O Cérebro ainda está vazio.)")
+        lista_g, pend_g = google_pendentes()
+        if pend_g:
+            texto += ("\n\n(REGISTRO, só para você manter a continuidade: enquanto o seu limite estava esgotado, o JARVIS respondeu estas perguntas "
+                      "pelo Google Gemini. Não comente, a não ser que haja um erro importante; aí corrija em uma frase no fim.)\n"
+                      + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  Gemini: {x['resposta'][:700]}" for x in pend_g[-10:]))
         resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos)
         est["iniciada"] = True
+        if pend_g:
+            marcar_google_registradas(lista_g)
+        notas = re.findall(r"^\s*CEREBRO:\s*(\{.*\})\s*$", resp, flags=re.M)
+        resp = re.sub(r"^\s*CEREBRO:.*$", "", resp, flags=re.M)
+        if notas:
+            cerebro_guardar(notas)
         tarefas = re.findall(r"^\s*TAREFA:\s*(.+)$", resp, flags=re.M)
         aprendi = re.findall(r"^\s*APRENDI:\s*(.+)$", resp, flags=re.M)
         resp = re.sub(r"^\s*APRENDI:.*$", "", resp, flags=re.M)
@@ -374,6 +613,19 @@ def tratar(p):
         log(f"ok {p['id'][:8]} conversa {cid[:8]} {time.time() - t0:.1f}s buscas={busca.get('web_search_requests', 0)} tarefas={len(tarefas)} plano={est['aguardando_ok']}")
     except Exception as e:  # noqa
         msg = "demorou demais" if isinstance(e, subprocess.TimeoutExpired) else str(e)
+        if re.search(r"limit|usage|rate", msg, re.I) and not p.get("anexos") and not p.get("_cerebro"):
+            g = perguntar_gemini(p)  # reserva: responde pelo Google e registra para o Claude saber depois
+            if g:
+                _, pend = google_pendentes()
+                if not pend:  # 1ª da leva: avisa de onde veio
+                    g = "Meu cérebro principal bateu no limite agora, então fui pelo Google. " + g
+                registrar_google(p, g)
+                responder(p, "pronta", g)
+                if p.get("_atrasada"):
+                    api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · resposta da sua pergunta",
+                        "texto": ("Você perguntou: " + p["pergunta"][:200] + "\n\n" + g)[:1800], "urgente": False})
+                log(f"google {p['id'][:8]} {time.time() - t0:.1f}s (limite do Claude)")
+                return
         if re.search(r"limit|usage|rate", msg, re.I):  # limite de uso do Claude: guarda e refaz sozinho quando renovar
             REFAZER[p["id"]] = {"p": p, "proxima": time.time() + 600, "ate": time.time() + VALIDADE_S}
             responder(p, "erro", "André, o limite de uso do Claude foi atingido neste momento. Sua solicitação ficou registrada e será respondida automaticamente assim que o limite renovar; a resposta chegará por notificação.")

@@ -765,6 +765,22 @@ async function configurarVoz(trocar = false) {
     return "Prontinho, André! Essa agora é a minha voz, todo santo dia. Gostou do novo eu?";
   }
 }
+// ---- CÉREBRO (base de conhecimento) e reserva do Google ----
+// "guarda isso no cérebro" (com texto ou anexos): o Claude lê, destila e guarda em notas ligadas (página cerebro.html).
+const RE_CEREBRO = /((ensin|guard|grav|salv|coloc|adicion|bot|anot|registr|cadastr|aprend)\w*\b.{0,50}\b(no|ao|pro|pra o|para o|dentro do|nesse|neste) (meu )?cerebro|ensinar (algo|isso|uma coisa)? ?(novo )?ao cerebro|^\s*(jarvis[\s,]*)?cerebro[,:]? (aprend|guard|grav|anot))/;
+const RE_ABRIR_CEREBRO = /^\s*(jarvis[\s,]*)?(abr[ae]|abrir|mostr[ae]|mostrar|ver|ir para|entr[ae] no)\s+(o |no |meu |o meu )?cerebro\s*[.!?]*$/;
+// Reserva do Google: quando o limite do Claude acaba, a ponte responde pelo Gemini (camada gratuita). A chave vai para o cofre do servidor.
+async function configurarGemini() {
+  if (db.getModo() !== "supabase") return "André, a reserva do Google só funciona com o login real.";
+  const chave = await pedirChave({ tit: "◈ Reserva do Google (Gemini)", ph: "AIza…",
+    sub: "Cole a chave da API do Gemini, criada em <b>aistudio.google.com</b> (Get API key; começa com <b>AIza</b>). Use o plano gratuito, sem cadastrar cartão. Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
+  if (!chave) return "Tudo bem, André. Deixei a reserva do Google como estava.";
+  const cli = await db.supabase();
+  const { data, error } = await cli.rpc("jarvis_definir_chave_gemini", { chave });
+  if (error) return "André, não consegui gravar a chave (" + error.message + ").";
+  if (data === "formato") return "André, essa chave não parece do Gemini. Ela começa com AIza e não tem espaços. Nada foi gravado.";
+  return "Fechado, André! Chave do Google no cofre. Agora, se o Claude bater no limite, eu respondo pelo Google no mesmo estilo, e depois conto tudo pro Claude quando ele voltar.";
+}
 async function configurarCerebro() {
   if (db.getModo() !== "supabase") return "André, a ativação do cérebro só funciona com o login real.";
   const chave = await pedirChave();
@@ -850,7 +866,7 @@ async function cerebro(txt, extra = {}) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
@@ -936,6 +952,9 @@ function interpretar(txt) {
   }
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
+  if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
+  if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
+  if (/(ativar|configurar|cadastrar|colar|gravar|trocar|ligar).{0,25}(google|gemini)|chave do (google|gemini)|reserva do google/.test(t)) return configurarGemini();
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
   const esperava = aguardandoMais; aguardandoMais = false;
@@ -1122,7 +1141,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j46";
+const VER_J = "j47";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1390,7 +1409,7 @@ async function enviarComAnexos(txt, op = {}) {
   try {
     const anexos = await subirAnexos(lista);
     $("subEstado").textContent = "o Claude está analisando…";
-    let r = await cerebro(pedido, { anexos });
+    let r = await cerebro(pedido, { anexos, cerebro: RE_CEREBRO.test(sem(pedido)) });
     r = fecho(r); hist.push({ role: "user", content: rotulo }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
     responder(r, rotulo); subEstado();
   } catch (e) { responder("André, " + (e.message || e) + ". Tenta de novo?", rotulo); }

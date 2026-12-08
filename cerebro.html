@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>JARVIS · Cérebro</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/jarvis-192.png">
+  <link rel="apple-touch-icon" href="icons/jarvis-180.png">
+  <link rel="stylesheet" href="css/cerebro.css">
+</head>
+<body>
+  <!-- Nenhum dado fica neste arquivo: as notas vêm do Supabase (só sócios) depois do login. -->
+  <header class="topo">
+    <a class="voltar" href="jarvis.html" title="Voltar ao JARVIS">‹ JARVIS</a>
+    <div class="marca"><span class="sigla">CÉREBRO</span><span class="sub">BASE DE CONHECIMENTO · GOBBO</span></div>
+    <input id="busca" type="search" placeholder="Procurar no cérebro…" autocomplete="off">
+    <span id="contagem" class="pill">carregando…</span>
+  </header>
+  <main>
+    <canvas id="grafo"></canvas>
+    <div id="legenda" class="legenda">
+      <span><i class="hub"></i>holding / empresa</span><span><i class="projeto"></i>projeto</span><span><i class="area"></i>área</span>
+      <span><i class="recurso"></i>recurso</span><span><i class="arquivo"></i>arquivo</span>
+    </div>
+    <div id="vazio" class="vazio" hidden>
+      <div class="vazio-box">
+        <div class="tit">◈ O cérebro está esperando a primeira lição</div>
+        <p>No JARVIS, anexe um documento (📎) ou escreva o que quer ensinar e diga <b>“guarda isso no cérebro”</b>.
+          Eu leio, destilo e guardo no lugar certo: projeto, área, recurso ou arquivo, ligado à holding ou à empresa certa.</p>
+        <a class="btn" href="jarvis.html">Ir para o JARVIS</a>
+      </div>
+    </div>
+    <aside id="nota" class="nota" hidden>
+      <button id="fechar" class="fechar" type="button" title="Fechar">×</button>
+      <div id="notaTipo" class="n-tipo"></div>
+      <h2 id="notaTit"></h2>
+      <div id="notaTags" class="n-tags"></div>
+      <p id="notaResumo" class="n-resumo"></p>
+      <div id="notaConteudo" class="n-conteudo"></div>
+      <h4>Ligações</h4>
+      <ul id="notaLigs" class="n-ligs"></ul>
+      <div id="notaFonte" class="n-fonte"></div>
+    </aside>
+  </main>
+  <script type="module" src="js/cerebro.js"></script>
+</body>
+</html>
