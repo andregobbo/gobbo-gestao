@@ -558,13 +558,15 @@ async function spotifyLink() {
     const { data } = await cli.from("notas_internas").select("texto").eq("chave", "jarvis_spotify").maybeSingle();
     l = data?.texto || ""; if (l) localStorage.setItem("jarvis_spotify", l);
   } catch { /* */ }
-  return l;
+  return l || SPOTIFY_PADRAO;
 }
+const SPOTIFY_PADRAO = "https://open.spotify.com/collection/tracks"; // sem playlist escolhida: as Músicas Curtidas do André
 async function configurarSpotify() {
-  const v = await pedirChave({ tit: "◈ Sua playlist do Spotify", ph: "https://open.spotify.com/playlist/…",
-    sub: "No Spotify, abra a playlist que você quer para o dia → <b>…</b> → <b>Compartilhar</b> → <b>Copiar link</b> e cole aqui. Pode ser playlist, álbum ou artista." });
+  let v = await pedirChave({ tit: "◈ Sua playlist do Spotify", ph: "https://open.spotify.com/playlist/…",
+    sub: "No Spotify, abra a playlist que você quer para o dia → <b>…</b> → <b>Compartilhar</b> → <b>Copiar link</b> e cole aqui. Pode ser playlist, álbum ou artista. Escreva <b>curtidas</b> para voltar às suas Músicas Curtidas." });
   if (!v) return "Tudo bem, André. Deixei a música como estava.";
-  const m = v.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|artist|track)\/([A-Za-z0-9]+)/);
+  if (/curtid|liked/i.test(v)) v = SPOTIFY_PADRAO;
+  const m = /collection\/tracks/.test(v) ? ["", "collection", "tracks"] : v.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|artist|track)\/([A-Za-z0-9]+)/);
   if (!m) return "André, esse link não parece do Spotify. Ele começa com open.spotify.com. Nada foi gravado.";
   const link = `https://open.spotify.com/${m[1]}/${m[2]}`;
   localStorage.setItem("jarvis_spotify", link);
@@ -574,9 +576,8 @@ async function configurarSpotify() {
 async function tocarSpotify(t) {
   const busca = t.match(/\b(?:toca|toque|tocar|coloca|coloque|bota|bote|solta|solte)\s+(.+?)\s+no spotify\b/);
   const alvo = busca && !/^(minha|a minha|uma|um som|musica)/.test(busca[1]) ? "https://open.spotify.com/search/" + encodeURIComponent(busca[1]) : await spotifyLink();
-  if (!alvo) return configurarSpotify();
   setTimeout(() => { location.href = alvo; }, 1600);
-  return busca && alvo.includes("/search/") ? `Bora! Abrindo “${busca[1]}” no Spotify.` : umDe(["Solta o som! Abrindo sua playlist no Spotify.", "Trilha sonora do dia saindo, André!", "Música na área. Abrindo o Spotify."]);
+  return busca && alvo.includes("/search/") ? `Bora! Abrindo “${busca[1]}” no Spotify.` : alvo === SPOTIFY_PADRAO ? umDe(["Solta o som! Abrindo suas Músicas Curtidas no Spotify.", "Trilha sonora do dia saindo, André: suas curtidas no Spotify!"]) : umDe(["Solta o som! Abrindo sua playlist no Spotify.", "Trilha sonora do dia saindo, André!", "Música na área. Abrindo o Spotify."]);
 }
 
 // ---------------- notícias do setor (função jarvis-bomdia no Supabase: busca manchetes públicas) ----------------
@@ -1396,7 +1397,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j53";
+const VER_J = "j54";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
