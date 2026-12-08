@@ -1067,7 +1067,7 @@ def main():
         except Exception as e:  # sem rede, servidor fora: tenta de novo
             log(f"aviso: {type(e).__name__}: {str(e)[:150]}")
             time.sleep(10)
-        time.sleep(1.5)
+        time.sleep(0.7)  # pega a pergunta quase na hora (conversa mais natural)
 
 
 if __name__ == "__main__":

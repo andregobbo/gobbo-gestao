@@ -1123,7 +1123,8 @@ async function briefingConversado(txt) {
   const pedido = `${txt}\n\nBRIEFING DE HOJE (preparado na rotina das 5h; é exatamente o que você me trouxe no bom dia de hoje). ` +
     "Entregue esse conteúdo de forma natural, interativa, dinâmica e bem-humorada, como parceiro, reagindo ao que o André disse " +
     "(se ele estiver te mostrando para alguém, cumprimente os convidados e apresente-se rapidinho antes). Use SÓ os dados abaixo, sem inventar " +
-    "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Feche com a parte do Palmeiras, se houver. Sem markdown.\n\n" + base;
+    "e sem acrescentar dados da Gobbo; pode reorganizar as frases e fazer uma tirada ligada às notícias. Feche com a parte do Palmeiras, se houver. " +
+    "Seja enxuto para soar como conversa: no máximo uns 1.200 caracteres (escolha o que mais importa; o resto ele pede se quiser). Sem markdown.\n\n" + base;
   const r = await perguntarPonte(pedido, { historico: hist.slice(-10), contexto: "", profundo: false }).catch(() => null);
   trilhaBomDia();
   if (r) { conv.noClaude = true; return r; }
@@ -1434,7 +1435,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j59";
+const VER_J = "j60";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1443,23 +1444,47 @@ const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aq
 // Com o AC/DC tocando no Spotify, a fala do JARVIS só abaixa a música ("transient"), em vez de pará-la.
 let spotifyFundoAte = 0;
 function sessaoAudio(tipo) { if (tipo === "playback" && Date.now() < spotifyFundoAte) tipo = "transient"; try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* */ } }
-// Bom dia (pedido do André, 08/12): "Back in Black", do AC/DC, no Spotify, como no filme. Sem Spotify aberto em nenhum
-// aparelho, fica a trilha animada gerada no aparelho. "sem música" desliga as duas.
+// Bom dia (pedido do André, 08/12): "Back in Black", do AC/DC, no Spotify, como no filme: a música entra primeiro e a voz
+// do JARVIS vem por cima (a música só abaixa). Nenhum Spotify aberto: no iPhone abre o app já tocando e o JARVIS fala quando
+// o André volta; no Mac, sem Spotify, fica a trilha de rock gerada no aparelho. "sem música" desliga tudo.
+let falaPresa = null, prenderFala = false, esperarVolta = false, soltaTimer = null;
+function soltarFala(atraso = 0) {
+  clearTimeout(soltaTimer); prenderFala = false; esperarVolta = false;
+  const t = falaPresa; falaPresa = null;
+  if (t) setTimeout(() => falar(t), atraso);
+}
+function trilhaReserva(atraso) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; soltarFala(atraso); }
 function trilhaBomDia() {
   if (!trilha.ligada()) return;
   if (Date.now() < spotifyFundoAte) return; // o AC/DC já está tocando
-  sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true;
-  spotify.tocarAbertura().then(ok => {
-    if (!ok) return;
-    spotifyFundoAte = Date.now() + 5 * 60000; trilhaNaFala = false; trilha.parar(.5); sessaoAudio("playback");
-  }).catch(() => {});
+  prenderFala = true;
+  soltaTimer = setTimeout(() => trilhaReserva(0), 4500); // Spotify demorou: não deixa o André esperando
+  spotify.tocarAbertura({ abrirApp: ehIOS }).then(res => {
+    if (!prenderFala) return; // a reserva já entrou
+    if (res === "tocando") { clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; sessaoAudio("playback"); soltarFala(2200); }
+    else if (res === "abrindo") {
+      clearTimeout(soltaTimer); spotifyFundoAte = Date.now() + 5 * 60000; esperarVolta = true;
+      soltaTimer = setTimeout(() => { if (esperarVolta && !document.hidden) { spotifyFundoAte = 0; trilhaReserva(0); } }, 6000); // o app não abriu
+    } else { clearTimeout(soltaTimer); trilhaReserva(1800); }
+  }).catch(() => { if (prenderFala) { clearTimeout(soltaTimer); trilhaReserva(0); } });
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && esperarVolta) { sessaoAudio("playback"); soltarFala(900); } });
+// Voz: a 1ª frase sai sozinha (começa a falar rápido); o resto vai em blocos de até ~260 caracteres. Menos pedidos ao
+// servidor = sem fila no limite da Azure (20 por minuto na camada gratuita) e fala mais contínua, sem pausas entre frases.
+function blocosVoz(fs) {
+  if (fs.length <= 2) return fs;
+  const out = [fs[0]]; let atual = "";
+  for (const f of fs.slice(1)) { if (atual && (atual + " " + f).length > 260) { out.push(atual); atual = f; } else atual = atual ? atual + " " + f : f; }
+  if (atual) out.push(atual);
+  return out;
 }
 // Voz neural (ElevenLabs) quando ativa; se falhar, termina a fala na voz do aparelho.
 function falar(texto) {
   if (!vozLigada) return false;
+  if (prenderFala) { falaPresa = texto; legenda(frases(texto)[0] || ""); return true; } // a música do bom dia entra primeiro
   if (sextou() && trilha.ligada()) { sessaoAudio("playback"); trilha.iniciar(); trilhaNaFala = true; } // sextou: trilha em todas as respostas
   if (!voz.ligada()) return falarAparelho(texto);
-  const id = ++falaId, partes = frases(texto);
+  const id = ++falaId, partes = blocosVoz(frases(texto));
   pausarSentinela(); sessaoAudio("playback"); estado("falando");
   if (!ackAtivo && "speechSynthesis" in window) speechSynthesis.cancel();
   const pulso = setInterval(() => { if (voz.falando()) planeta.pulso(.45 + Math.random() * .4); }, 170);
@@ -1517,7 +1542,7 @@ function falarAckAparelho(t) {
 function calar() {
   const neural = voz.falando(), aparelho = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
   if (!neural && !aparelho) return false;
-  falaId++; ackAtivo = false; interrompidoEm = Date.now(); voz.parar(); trilhaNaFala = false; trilha.parar(.6); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
+  falaId++; ackAtivo = false; prenderFala = false; falaPresa = null; esperarVolta = false; clearTimeout(soltaTimer); interrompidoEm = Date.now(); voz.parar(); trilhaNaFala = false; trilha.parar(.6); if ("speechSynthesis" in window) speechSynthesis.cancel(); escutarDepois = false; legenda(""); estado("pronto"); retomarSentinela();
   return true;
 }
 

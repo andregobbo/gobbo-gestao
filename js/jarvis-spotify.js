@@ -128,20 +128,29 @@ async function tocar(t) {
   return umDe([`Tocando ${e.fala}${onde}. Solta o som!`, `Saindo ${e.fala}${onde}, André.`, `Na pista: ${e.fala}${onde}.`]);
 }
 // Abertura do bom dia (pedido do André, 08/12): "Back in Black", do AC/DC, como no filme. Só toca se já houver um
-// Spotify aberto em algum aparelho (não sai do JARVIS para abrir o app no meio do bom dia). true = tocou.
-let aberturaEm = 0;
-export async function tocarAbertura() {
-  if (Date.now() - aberturaEm < 10 * 60000) return true; // já tocou neste bom dia
+// Abertura do bom dia: "Back in Black" (AC/DC), como no filme. Resultado: "tocando" (já saiu num Spotify aberto),
+// "abrindo" (nenhum Spotify aberto e abrirApp: abre o app no iPhone e o servidor dá o play assim que ele aparecer) ou false.
+let aberturaEm = 0, faixaAbertura = null;
+export async function tocarAbertura(op = {}) {
+  if (Date.now() - aberturaEm < 10 * 60000) return "tocando"; // já tocou neste bom dia
   if (!(await conectado())) return false;
-  const ap = await aparelho().catch(() => null);
-  if (!ap) return false;
-  const r = await api("/search?" + new URLSearchParams({ q: "track:Back in Black artist:AC/DC", type: "track", limit: "5", market: "from_token" }));
-  const f = (r?.tracks?.items || []).find(x => /back in black/i.test(x.name) && !/live|ao vivo/i.test(x.name)) || r?.tracks?.items?.[0];
+  const [ap, f] = await Promise.all([aparelho().catch(() => null), faixaAbertura ? Promise.resolve(faixaAbertura) : (async () => {
+    const r = await api("/search?" + new URLSearchParams({ q: "track:Back in Black artist:AC/DC", type: "track", limit: "5", market: "from_token" }));
+    return (r?.tracks?.items || []).find(x => /back in black/i.test(x.name) && !/live|ao vivo/i.test(x.name)) || r?.tracks?.items?.[0] || null;
+  })().catch(() => null)]);
   if (!f) return false;
+  faixaAbertura = f;
+  if (!ap) {
+    if (!op.abrirApp) return false;
+    funcao({ acao: "tocar_quando_abrir", corpo: { uris: [f.uri] }, esperar: 35 }).catch(() => {});
+    aberturaEm = Date.now();
+    location.href = "spotify:track:" + f.id; // abre o app do Spotify direto (sem passar pelo navegador)
+    return "abrindo";
+  }
   await api(`/me/player/shuffle?state=false&device_id=${encodeURIComponent(ap.id)}`, { method: "PUT" }).catch(() => {});
   await api(`/me/player/play?device_id=${encodeURIComponent(ap.id)}`, { method: "PUT", body: JSON.stringify({ uris: [f.uri] }) });
   aberturaEm = Date.now();
-  return true;
+  return "tocando";
 }
 async function volume(t) {
   const st = await api("/me/player");
