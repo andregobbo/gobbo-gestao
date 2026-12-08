@@ -1289,7 +1289,7 @@ function interpretar(txt) {
   if (/(desativar|desligar).{0,15}voz (neural|nova)|voz (padrao|do (aparelho|iphone|celular))/.test(t)) return "A minha voz é a que definimos, André, é a identidade do JARVIS. Se ela um dia falhar, eu respondo por escrito em vez de falar com outra voz.";
   if (/(ativar|configurar|ligar|trocar|mudar|escolher|criar|nova).{0,15}\bvoz\b/.test(t) && !/(desativar|desligar)/.test(t)) return configurarVoz(/(trocar|mudar|escolher|criar|nova)/.test(t));
   // antes de agenda/e-mails/notícias: o pedido de briefing pode citar essas palavras
-  if (/(briefing|resumo da manha|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
+  if (/(briefing|resumo da manha|primeira interacao|(apresent|mostr)[a-z]*[a-z ,]{0,40}bom dia|bom dia completo|rotina do bom dia|rotina das? 5|\\bbife\\b|(passa|passe|repete|repita|traz|traga|fala|fale|manda|mande|mandar|envia|envie|mostra|mostre|me da|me de|le|leia)[a-z ]{0,25} bom dia( de hoje| que voce|$|[ ,.!?]))/.test(t)) return briefingConversado(txt); // tempo, notícias, dólar, agenda, e-mails e lembretes; sem a gestão
   if (/(se apresent|apresente-se|apresenta pra|apresenta para|quem e voce|o que voce e\b|o que voce faz)/.test(t)) return apresentacao(txt);
   const cumprimento = txt.match(/^\s*(?:jarvis[\s,!.]*)?(?:bom dia|boa tarde|boa noite|ol[aá]|oi)\b[\s,!.]*(?:jarvis\b[\s,!.]*)?(.*)$/i);
   if (cumprimento && localStorage.getItem("jarvis_saudacao_dia") !== hoje()) {
@@ -1434,7 +1434,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j58";
+const VER_J = "j59";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1549,13 +1549,15 @@ function desligarMedidor() {
 // Microfone como no WhatsApp: tocar e soltar → ouve e para sozinho quando você termina de falar (ou toque de novo);
 // segurar → ouve enquanto estiver segurando e, ao soltar, envia na hora.
 // NUNCA cortar o André: a fala só é dada por encerrada depois de um silêncio de verdade.
-// - 3,2 s sem nenhuma palavra nova depois de ele falar algo; se a frase termina "pendurada" ("e", "de", "que", "para",
-//   "tipo", "então"…), ele ainda está pensando: espera 5,5 s.
+// - 4,2 s sem nenhuma palavra nova depois de ele falar algo; se a frase termina "pendurada" ("e", "de", "que", "para",
+//   "tipo", "então"…), ele ainda está pensando: espera 7 s.
+// - Soltar o microfone depois de segurar NÃO corta: ele segue ouvindo e só envia quando o André parar de falar.
+// - Depois de responder, NÃO reabre o microfone sozinho: só ouve quando o André toca (pedido de 08/12).
 // - Antes de ele começar a falar, espera até 12 s.
 // - O iPhone desliga o reconhecimento sozinho nas pausas: religamos (por até 3 minutos de fala) juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
 let recBase = "", recParado = false, recReinicios = 0, recInicio = 0;
-const PAUSA_FIM = 3200, PAUSA_PENSANDO = 5500, ESPERA_INICIO = 12000, FALA_MAX = 180000;
+const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
   clearTimeout(recSilencio);
@@ -1709,7 +1711,7 @@ async function enviar(txt, op = {}) {
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
-      escutarDepois = !!op.voz && !encerrarDepois && /\?\s*$/.test(r); responder(r, txt); subEstado(); })
+      escutarDepois = false; responder(r, txt); subEstado(); }) // não reabre o microfone sozinho: só ouve quando o André toca
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
 
@@ -1776,7 +1778,7 @@ async function iniciar() {
     if (!micT0) return; e.preventDefault();
     const segurou = Date.now() - micT0 > 450; micT0 = 0; mic.classList.remove("segurando");
     if (!micNovo) return pararOuvir();          // tocou de novo enquanto ouvia: para e envia
-    if (segurou) { recSegurando = true; return pararOuvir(); } // segurou e soltou: envia na hora
+    if (segurou) { recSegurando = false; return armarSilencio(); } // segurou e soltou: não corta; envia quando ele parar de falar
     recSegurando = false; armarSilencio();      // toque rápido: segue ouvindo e para quando você terminar
   };
   ["pointerup", "pointercancel"].forEach(ev => mic.addEventListener(ev, soltarMic));
