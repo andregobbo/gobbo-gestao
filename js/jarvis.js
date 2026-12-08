@@ -679,6 +679,7 @@ async function perguntarPonte(txt, corpo) {
   const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
     historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
   if (error) return null;
+  ultimaPerguntaId = p.id;
   const inicio = Date.now(), ate = inicio + (corpo.anexos?.length ? 720000 : 260000); // arquivo/vídeo leva mais tempo
   while (Date.now() < ate) {
     await new Promise(r => setTimeout(r, 1200));
@@ -689,7 +690,21 @@ async function perguntarPonte(txt, corpo) {
   }
   ultimoErroPonte = "demorou demais"; return null;
 }
-let ultimoErroPonte = "";
+let ultimoErroPonte = "", ultimaPerguntaId = null;
+/** Reserva na nuvem (Google Gemini → ChatGPT) quando o Claude do Mac não pode responder: garante a resposta na hora.
+ *  Anexos e "guarda no cérebro" continuam esperando o Claude. idPendente = pergunta deixada para o Mac: vira respondida. */
+async function reserva(corpo, idPendente) {
+  if (corpo.anexos?.length || String(corpo.pergunta || "").includes("[CEREBRO] ")) return "";
+  try {
+    const cli = await db.supabase();
+    $("subEstado").textContent = "consultando a reserva…";
+    const { data, error } = await cli.functions.invoke("jarvis-reserva", { body: { pergunta: corpo.pergunta, historico: corpo.historico } });
+    if (error || !data?.resposta) return "";
+    if (idPendente) cli.from("jarvis_perguntas").update({ status: "pronta", resposta: data.resposta, respondido_em: new Date().toISOString() })
+      .eq("id", idPendente).eq("status", "nova").then(() => {}, () => {});
+    return data.resposta;
+  } catch { return ""; }
+}
 async function verificarCerebro() {
   if (db.getModo() !== "supabase") return;
   try {
@@ -780,6 +795,17 @@ async function configurarGemini() {
   if (error) return "André, não consegui gravar a chave (" + error.message + ").";
   if (data === "formato") return "André, essa chave não parece do Gemini. Ela começa com AQ. ou AIza e não tem espaços. Nada foi gravado.";
   return "Fechado, André! Chave do Google no cofre. Agora, se o Claude bater no limite, eu respondo pelo Google no mesmo estilo, e depois conto tudo pro Claude quando ele voltar.";
+}
+async function configurarChatGPT() {
+  if (db.getModo() !== "supabase") return "André, a reserva do ChatGPT só funciona com o login real.";
+  const chave = await pedirChave({ tit: "◈ Reserva do ChatGPT (OpenAI)", ph: "sk-… (cole a chave aqui)",
+    sub: "Cole a chave da API da OpenAI, criada em <b>platform.openai.com</b> → API keys (começa com <b>sk-</b>). É a 3ª camada: só é usada se o Claude e o Google falharem. Ela fica num cofre do servidor: nem o app nem o código conseguem lê-la de volta." });
+  if (!chave) return "Tudo bem, André. Deixei a reserva do ChatGPT como estava.";
+  const cli = await db.supabase();
+  const { data, error } = await cli.rpc("jarvis_definir_chave_openai", { chave });
+  if (error) return "André, não consegui gravar a chave (" + error.message + ").";
+  if (data === "formato") return "André, essa chave não parece da OpenAI. Ela começa com sk- e não tem espaços. Nada foi gravado.";
+  return "Fechado, André! ChatGPT no cofre como terceira camada: Claude, depois Google, depois ChatGPT. Resposta garantida.";
 }
 async function configurarCerebro() {
   if (db.getModo() !== "supabase") return "André, a ativação do cérebro só funciona com o login real.";
@@ -876,12 +902,17 @@ async function cerebro(txt, extra = {}) {
     if (viva) {
       const r = await perguntarPonte(txt, corpo);
       if (r) { conv.noClaude = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
-      if (ultimoErroPonte === "dormindo" && !chaveNuvem) { linkClaude = txt; return DORMINDO; }
+      if (ultimoErroPonte === "dormindo" && !chaveNuvem) {
+        const rs = await reserva(corpo, ultimaPerguntaId); if (rs) return "O Mac tá cochilando, então fui pela reserva. " + rs;
+        linkClaude = txt; return DORMINDO;
+      }
+      if (!chaveNuvem) { const rs = await reserva(corpo); if (rs) return rs; }
       if (!chaveNuvem) return "André, detectei uma falha ao consultar o Claude do Mac" + (ultimoErroPonte ? " (" + ultimoErroPonte + ")" : "") + ". Recomendo tentar novamente em instantes.";
     } else if (!chaveNuvem) {
-      const { error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
-        historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo });
+      const { data: pend, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
+        historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
       if (error) throw error;
+      const rs = await reserva(corpo, pend?.id); if (rs) return "O Mac tá cochilando, então fui pela reserva. " + rs;
       linkClaude = txt; return DORMINDO;
     }
     const { data, error } = await cli.functions.invoke("jarvis-cerebro", { body: corpo });
@@ -895,6 +926,8 @@ async function cerebro(txt, extra = {}) {
     const dom = data.checagem?.dominios?.length ? data.checagem.dominios : (data.fontes || []).map(f => { try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean);
     return data.resposta + (dom.length ? "\n\nFontes: " + [...new Set(dom)].slice(0, 4).join(" · ") : "");
   } catch (e) {
+    const rs = await reserva({ pergunta: (sextou() ? "[SEXTOU] " : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), anexos: extra.anexos || [] });
+    if (rs) return rs;
     return "André, não consegui estabelecer conexão com o Claude agora (" + (e.message || e) + "). Recomendo tentar novamente em instantes.";
   }
 }
@@ -954,6 +987,7 @@ function interpretar(txt) {
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
   if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
+  if (/(ativar|configurar|cadastrar|colar|gravar|trocar|ligar).{0,25}(chatgpt|chat gpt|openai|open ai)|chave do (chatgpt|chat gpt|openai)|reserva do (chatgpt|chat gpt)/.test(t)) return configurarChatGPT();
   if (/(ativar|configurar|cadastrar|colar|gravar|trocar|ligar).{0,25}(google|gemini)|chave do (google|gemini)|reserva do google/.test(t)) return configurarGemini();
   if (/(historico|conversas anteriores|ultimas conversas)/.test(t) && /convers/.test(t)) return historicoConversas(false);
   if (/(abrir|mostrar|ver|ler) (a )?ultima conversa/.test(t)) return historicoConversas(true);
@@ -1141,7 +1175,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j48";
+const VER_J = "j49";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",

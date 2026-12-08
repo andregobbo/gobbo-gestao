@@ -383,7 +383,7 @@ def perguntar_gemini(p):
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
                                          data=json.dumps(corpo).encode(), method="POST",
                                          headers={"Content-Type": "application/json", "x-goog-api-key": chave})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=25) as r:
                 d = json.loads(r.read().decode())
             txt = " ".join(t.strip() for t in _textos(d.get("candidates") or d) if t.strip()).strip()
             txt = re.sub(r"\*+|#+ ", "", txt)
@@ -397,6 +397,53 @@ def perguntar_gemini(p):
         except Exception as e:  # noqa
             log(f"gemini {modelo} {type(e).__name__}")
     return None
+
+
+CHATGPT_MODELOS = ["gpt-6-luna", "gpt-6.1-terra"]
+
+
+def perguntar_chatgpt(p):
+    """3ª camada: ChatGPT (OpenAI, crédito pré-pago do André), só se houver chave no cofre."""
+    chave = segredo_banco("openai")
+    if not chave:
+        return None
+    hist = "\n".join(("André: " if m.get("role") == "user" else "JARVIS: ") + str(m.get("content", ""))[:800]
+                     for m in (p.get("historico") or [])[-6:])
+    agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
+    entrada = f"{p['pergunta']}\n\n(Agora: {agora}, horário de São Paulo.)" + (f"\n\nConversa até aqui:\n{hist}" if hist else "")
+    for modelo in CHATGPT_MODELOS:
+        for pesquisa in (True, False):
+            corpo = {"model": modelo, "instructions": GEMINI_SISTEMA, "input": entrada, "max_output_tokens": 1500}
+            if pesquisa:
+                corpo["tools"] = [{"type": "web_search"}]
+            try:
+                req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(corpo).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "Authorization": "Bearer " + chave})
+                with urllib.request.urlopen(req, timeout=45) as r:
+                    d = json.loads(r.read().decode())
+                txt = " ".join(c.get("text", "") for o in d.get("output", []) if o.get("type") == "message"
+                               for c in o.get("content", []) if c.get("type") == "output_text").strip()
+                if txt:
+                    log(f"chatgpt ok {p['id'][:8]} {modelo}")
+                    return re.sub(r"\*+|#+ ", "", txt)
+            except urllib.error.HTTPError as e:
+                log(f"chatgpt {modelo} HTTP {e.code}")
+                if e.code in (401, 429):
+                    return None
+            except Exception as e:  # noqa
+                log(f"chatgpt {modelo} {type(e).__name__}")
+    return None
+
+
+def responder_reserva(p):
+    """Corrente de reserva: Google Gemini → ChatGPT. Devolve (texto, provedor) ou (None, None)."""
+    g = perguntar_gemini(p)
+    if g:
+        return g, "Google"
+    c = perguntar_chatgpt(p)
+    if c:
+        return c, "ChatGPT"
+    return None, None
 
 
 def registrar_google(p, resposta):
@@ -585,7 +632,7 @@ def tratar(p):
         lista_g, pend_g = google_pendentes()
         if pend_g:
             texto += ("\n\n(REGISTRO, só para você manter a continuidade: enquanto o seu limite estava esgotado, o JARVIS respondeu estas perguntas "
-                      "pelo Google Gemini. Não comente, a não ser que haja um erro importante; aí corrija em uma frase no fim.)\n"
+                      "pela reserva (Google Gemini ou ChatGPT). Não comente, a não ser que haja um erro importante; aí corrija em uma frase no fim.)\n"
                       + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  Gemini: {x['resposta'][:700]}" for x in pend_g[-10:]))
         resp, out = rodar_claude(cid, texto, est.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos)
         est["iniciada"] = True
@@ -614,17 +661,17 @@ def tratar(p):
     except Exception as e:  # noqa
         msg = "demorou demais" if isinstance(e, subprocess.TimeoutExpired) else str(e)
         if re.search(r"limit|usage|rate", msg, re.I) and not p.get("anexos") and not p.get("_cerebro"):
-            g = perguntar_gemini(p)  # reserva: responde pelo Google e registra para o Claude saber depois
+            g, via = responder_reserva(p)  # reserva: Google → ChatGPT; registra para o Claude saber depois
             if g:
                 _, pend = google_pendentes()
                 if not pend:  # 1ª da leva: avisa de onde veio
-                    g = "Meu cérebro principal bateu no limite agora, então fui pelo Google. " + g
+                    g = f"Meu cérebro principal bateu no limite agora, então fui pelo {via}. " + g
                 registrar_google(p, g)
                 responder(p, "pronta", g)
                 if p.get("_atrasada"):
                     api("POST", "/rest/v1/jarvis_avisos", {"origem": "jarvis", "titulo": "JARVIS · resposta da sua pergunta",
                         "texto": ("Você perguntou: " + p["pergunta"][:200] + "\n\n" + g)[:1800], "urgente": False})
-                log(f"google {p['id'][:8]} {time.time() - t0:.1f}s (limite do Claude)")
+                log(f"reserva {via} {p['id'][:8]} {time.time() - t0:.1f}s (limite do Claude)")
                 return
         if re.search(r"limit|usage|rate", msg, re.I):  # limite de uso do Claude: guarda e refaz sozinho quando renovar
             REFAZER[p["id"]] = {"p": p, "proxima": time.time() + 600, "ate": time.time() + VALIDADE_S}
