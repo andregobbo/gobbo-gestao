@@ -21,6 +21,18 @@ confiável, diga com sinceridade que vai confirmar quando o cérebro principal v
 empresa nem executa ações (pagamentos, mensagens, alterações): se ele pedir isso, diga que fica registrado para o Claude fazer assim que voltar.
 Não termine perguntando se ele precisa de mais alguma coisa.`;
 
+// sigilo (como o "credential stripper" do OpenJarvis): chaves, senhas, CPF/CNPJ, cartão, agência/conta e números longos não saem
+const REDIGIR: [RegExp, string][] = [
+  [/\b(sk-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|AQ\.[A-Za-z0-9._-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{20,}|eyJhbGciOi[\w.-]{30,})/g, "[chave omitida]"],
+  [/\bBearer\s+[\w.-]{16,}/gi, "[token omitido]"],
+  [/\b(senha|password|c[oó]digo de acesso|pin)\s*(d[aoe]\s+\w+\s*)?[:=é]?\s*\S{3,}/gi, "$1 [omitida]"],
+  [/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, "[CPF omitido]"],
+  [/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g, "[CNPJ omitido]"],
+  [/\b(?:\d[ -]?){13,19}\b/g, "[número omitido]"],
+  [/\b(ag[eê]ncia|ag\.?|conta(?: corrente| poupan[cç]a)?|c\/c)\s*:?\s*\d[\d.-]{2,}/gi, "$1 [omitida]"],
+  [/\b\d{8,}\b/g, "[número omitido]"],
+];
+const semSigilo = (t: string) => REDIGIR.reduce((x, [rx, troca]) => x.replace(rx, troca), String(t || ""));
 const limpa = (t: string) => t.replace(/\*+|#+ /g, "").replace(/\s+\n/g, "\n").trim();
 const comTempo = (ms: number) => AbortSignal.timeout(ms);
 
@@ -86,11 +98,11 @@ Deno.serve(async (req) => {
   const corpo = await req.json().catch(() => ({}));
   if (corpo.acao === "status") return json({ gemini: !!val("gemini"), chatgpt: !!val("openai") });
 
-  const pergunta = String(corpo.pergunta || "").replace(/^(\[(SEXTOU|CEREBRO|AGENTE:[a-z0-9_-]+)\] )+/, "").slice(0, 4000).trim();
+  const pergunta = semSigilo(String(corpo.pergunta || "").replace(/^(\[(SEXTOU|CEREBRO|AGENTE:[a-z0-9_-]+)\] )+/, "").slice(0, 4000)).trim();
   if (!pergunta) return json({ erro: "sem pergunta" }, 400);
   const sextou = String(corpo.pergunta || "").startsWith("[SEXTOU] ");
   const hist = (Array.isArray(corpo.historico) ? corpo.historico : []).slice(-6)
-    .map((m: { role: string; content: string }) => (m.role === "user" ? "André: " : "JARVIS: ") + String(m.content || "").slice(0, 800)).join("\n");
+    .map((m: { role: string; content: string }) => (m.role === "user" ? "André: " : "JARVIS: ") + semSigilo(String(m.content || "").slice(0, 800))).join("\n");
   const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
   const manchetes = await noticias(pergunta);
   const entrada = `${pergunta}\n\n(Agora: ${agora}, horário de São Paulo.)` + (hist ? `\n\nConversa até aqui:\n${hist}` : "") +

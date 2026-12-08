@@ -813,6 +813,26 @@ function falarComAgente(t) {
 
 // ---- propostas da equipe por voz: "quais propostas tem?", "aprova a proposta do Rui", "recusa a proposta 2" ----
 const RE_DECIDIR = /\b(aprova|aprovar|aprove|aprovo|autoriza|autorizar|autorize|autorizo|recusa|recusar|recuse|recuso|nega|negar|negue|rejeita|rejeitar|rejeite)\b.{0,30}\bpropostas?\b/;
+// "status do sistema" / "tá tudo funcionando?": autochecagem que a ponte do Mac grava a cada 30 min (jarvis_saude)
+const RE_STATUS_SISTEMA = /\b(status|saude|checagem|diagnostico)\s+(do|da|de)?\s*(sistema|plataforma|jarvis|rotinas?)\b|\b(ta|esta)\s+tudo\s+(funcionando|rodando|ok)\b|\bas rotinas (rodaram|estao ok|funcionaram)\b/;
+async function statusSistema() {
+  try {
+    const cli = await db.supabase();
+    const [{ data: n }, { data: pt }] = await Promise.all([
+      cli.from("notas_internas").select("texto, atualizado_em").eq("chave", "jarvis_saude").maybeSingle(),
+      cli.from("jarvis_ponte").select("visto_em").eq("id", 1).maybeSingle()]);
+    const viva = pt && Date.now() - new Date(pt.visto_em).getTime() < 75000;
+    if (!n?.texto) return viva ? "Meu motor no Mac está ligado, André, mas a primeira checagem completa ainda não rodou. Daqui a pouco eu tenho o relatório." : "O Mac está dormindo agora, André, então não consigo checar as rotinas por dentro. Quando ele acordar eu confiro tudo.";
+    const s = JSON.parse(n.texto), r = s.rotinas || [];
+    const falhas = r.filter(x => /NÃO RODOU|não consegui/.test(x)), ok = r.filter(x => /: ok/.test(x)).length, prox = r.filter(x => /hoje às/.test(x)).length;
+    const nome = x => x.split(":")[0].replace(/^(gobbo|jarvis)-/, "").replace(/-/g, " ");
+    let t = (viva ? "Motor no Mac ligado e respondendo. " : "O Mac está dormindo agora; a última checagem foi às " + (s.em || "").split(" ")[1] + ". ")
+      + `Rotinas de hoje: ${ok} já rodaram certinho` + (prox ? `, ${prox} ainda vão rodar` : "") + ". ";
+    t += falhas.length ? `Atenção: ${falhas.map(nome).join(", ")} não deu sinal de que rodou. ` : "Nenhuma rotina falhou. ";
+    t += s.erros_app_6h ? `O aplicativo registrou ${s.erros_app_6h} erro(s) nas últimas 6 horas; já estou de olho.` : "Zero erros no aplicativo nas últimas 6 horas. Tudo nos trinques, André.";
+    return t;
+  } catch { return "Não consegui ler a checagem agora, André. Tenta de novo em instantes."; }
+}
 const RE_LISTAR_PROPOSTAS = /\b(quais|lista|liste|mostra|mostre|le|leia)\s+(sao\s+)?(as\s+)?propostas?\b|\bpropostas?\s+(abertas?|pendentes?|da equipe|dos agentes|esperando|para aprovar|aguardando)/;
 const ORDINAIS = { um: 1, uma: 1, primeira: 1, dois: 2, duas: 2, segunda: 2, tres: 3, terceira: 3, quatro: 4, quarta: 4, cinco: 5, quinta: 5 };
 async function propostasAbertas() {
@@ -1071,6 +1091,7 @@ function interpretar(txt) {
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
+  if (RE_STATUS_SISTEMA.test(t)) return statusSistema();
   { const ag = falarComAgente(t); if (ag) return ag; }
   if (RE_ABRIR_CEREBRO.test(t)) { setTimeout(() => location.href = "cerebro.html", 1200); return "Abrindo o Cérebro, André. Cada ponto é um conhecimento que você me ensinou."; }
   if (RE_CEREBRO.test(t)) { perguntaDoCerebro = false; return cerebro(txt, { cerebro: true }); } // "guarda isso no cérebro"
@@ -1227,7 +1248,8 @@ function escolherVoz() {
   for (const m of VOZES_MASC) { achou = base.find(v => nome(v).includes(m) && /premium|aprimorad|enhanced/i.test(v.name)) || base.find(v => nome(v).includes(m)); if (achou) break; }
   vozMasc = !!achou;
   vozPt = achou || base.find(v => /luciana|google/i.test(v.name)) || base[0] || null;
-  if (!vozListada) { vozListada = true; // diagnóstico: quais vozes este aparelho tem e qual foi escolhida
+  const hojeVL = new Date().toISOString().slice(0, 10);
+  if (!vozListada && localStorage.getItem("jarvis_voz_lista") !== hojeVL) { vozListada = true; localStorage.setItem("jarvis_voz_lista", hojeVL); // diagnóstico 1x por dia: vozes do aparelho
     const txt = `escolhida: ${vozPt?.name || "-"} | pt: ${vs.map(v => v.name + " (" + v.lang + ")").join(", ")}`;
     setTimeout(() => { try { db.registrarErro("voz-lista", txt, VER_J); } catch { /* */ } }, 3000); }
 }
@@ -1262,7 +1284,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j51";
+const VER_J = "j52";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1363,21 +1385,28 @@ function desligarMedidor() {
 
 // Microfone como no WhatsApp: tocar e soltar → ouve e para sozinho quando você termina de falar (ou toque de novo);
 // segurar → ouve enquanto estiver segurando e, ao soltar, envia na hora.
-// Pausa para dar a fala por encerrada: 2,6 s depois de ele falar algo (antes 1,5 s cortava no meio da frase).
-// O iPhone às vezes desliga o reconhecimento sozinho numa pausa: aí religamos e continuamos juntando o texto.
+// NUNCA cortar o André: a fala só é dada por encerrada depois de um silêncio de verdade.
+// - 3,2 s sem nenhuma palavra nova depois de ele falar algo; se a frase termina "pendurada" ("e", "de", "que", "para",
+//   "tipo", "então"…), ele ainda está pensando: espera 5,5 s.
+// - Antes de ele começar a falar, espera até 12 s.
+// - O iPhone desliga o reconhecimento sozinho nas pausas: religamos (por até 3 minutos de fala) juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
-let recBase = "", recParado = false, recReinicios = 0;
-const PAUSA_FIM = 2600;
+let recBase = "", recParado = false, recReinicios = 0, recInicio = 0;
+const PAUSA_FIM = 3200, PAUSA_PENSANDO = 5500, ESPERA_INICIO = 12000, FALA_MAX = 180000;
+const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
   clearTimeout(recSilencio);
-  if (!recSegurando) recSilencio = setTimeout(pararOuvir, (recTxt || recInter) ? PAUSA_FIM : 7000);
+  if (recSegurando) return;
+  const tudo = (recTxt + " " + recInter).trim();
+  const espera = !tudo ? ESPERA_INICIO : (FIM_PENDURADO.test(sem(tudo)) ? PAUSA_PENSANDO : PAUSA_FIM);
+  recSilencio = setTimeout(pararOuvir, espera);
 }
 function pararOuvir() {
   recParado = true;
   clearTimeout(recSilencio);
   if (!rec || !ouvindo) return;
   try { rec.stop(); } catch { /* */ }
-  setTimeout(() => { if (ouvindo && !recEnviado) fimOuvir(); }, 1500); // se o aparelho não avisar o fim, envia assim mesmo
+  setTimeout(() => { if (ouvindo && !recEnviado) fimOuvir(); }, 2500); // espera o resultado final do aparelho; se ele não avisar, envia assim mesmo
 }
 function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
@@ -1393,7 +1422,8 @@ function ouvir(op = {}) {
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
   recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
-  recBase = ""; recParado = false; recReinicios = 0;
+  recBase = (op.inicio || "").trim(); recTxt = recBase; recParado = false; recReinicios = 0; recInicio = Date.now();
+  if (recBase) $("texto").value = recBase;
   iniciarRec();
 }
 function iniciarRec() {
@@ -1410,13 +1440,13 @@ function iniciarRec() {
   rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; responder("Preciso de permissão do microfone para ouvir você."); } };
   rec.onend = () => {
     // o aparelho encerrou sozinho, mas o André ainda não terminou (a pausa de fim não passou): continua ouvindo
-    if (!recParado && ouvindo && !recEnviado && recReinicios < 12) {
+    if (!recParado && ouvindo && !recEnviado && Date.now() - recInicio < FALA_MAX && recReinicios < 120) {
       recReinicios++; recBase = (recTxt + " " + recInter).trim(); recTxt = recBase; recInter = "";
       try { iniciarRec(); return; } catch { /* não deu para religar: envia o que tem */ }
     }
     fimOuvir();
   };
-  try { rec.start(); } catch { fimOuvir(); }
+  try { rec.start(); } catch { if (!recBase) fimOuvir(); else setTimeout(() => { if (!recEnviado) fimOuvir(); }, 400); }
 }
 
 // ---------------- modo sentinela: fica ouvindo e responde quando ouve "Jarvis" ----------------
@@ -1454,8 +1484,9 @@ function iniciarSentinela() {
     const m = sem(frase).match(/(?:jarvis|jarviz|jervis|djarvis)[\s,.!?]*(.*)$/);
     if (!m) return;
     planeta.pulso(1);
-    if (m[1].trim().length > 2) enviar(m[1], { voz: true });
-    else enviar("jarvis", { voz: true });
+    // não envia o pedaço que o aparelho fechou numa pausa: continua ouvindo até o André terminar de verdade
+    pausarSentinela();
+    setTimeout(() => { if (!ouvindo) ouvir({ inicio: m[1].trim().length > 2 ? m[1] : "" }); }, 150);
   };
   recSent.onend = () => { recSent = null; if (sentinela && !sentPausada) setTimeout(iniciarSentinela, 400); };
   recSent.onerror = e => { if (e.error === "not-allowed") { alternarSentinela(false); responder("Preciso de permissão do microfone para o modo sentinela."); } };
@@ -1673,7 +1704,10 @@ async function iniciar() {
   $("agenteChip")?.addEventListener("click", () => { if (agenteAtivo) { const n = agenteAtivo.nome; definirAgente(null); msg(`Voltei, André! O ${n} segue no time.`, "j"); } });
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
   carregarNoticias();
-  if (!seg.emCoacao()) avisos.iniciar({ db, responder, aparelho: trava.aparelho, outroEmUso }).catch(() => {});
+  // aviso que chega enquanto o André fala (ou o JARVIS pensa/fala) espera a vez: nunca atravessa a fala dele
+  const responderQuandoLivre = (t, p, n = 0) => (ouvindo || (n < 80 && ["ouvindo", "pensando", "falando"].includes(estadoAtual)))
+    ? setTimeout(() => responderQuandoLivre(t, p, n + 1), 1500) : responder(t, p);
+  if (!seg.emCoacao()) avisos.iniciar({ db, responder: responderQuandoLivre, aparelho: trava.aparelho, outroEmUso }).catch(() => {});
   ligarCanalAparelhos().catch(() => {});
   navigator.serviceWorker?.addEventListener("message", ev => { if (ev.data?.tipo === "avisos") enviar("meus avisos"); });
   if (new URLSearchParams(location.search).has("avisos")) { history.replaceState(null, "", location.pathname); setTimeout(() => enviar("meus avisos"), 1200); }
