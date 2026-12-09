@@ -920,6 +920,61 @@ async function reserva(corpo, idPendente) {
     return data.resposta;
   } catch { return ""; }
 }
+// ---------------- sem conexão (09/12): nada se perde ----------------
+// Sem internet (ou sem acesso à plataforma), a pergunta fica guardada NO APARELHO e tudo o que foi conversado é anotado.
+// Quando a conexão volta: as perguntas vão para o Claude do Mac (resposta chega como aviso) — ou, com o Mac desligado,
+// a reserva responde na hora e o Claude recebe o registro depois. O que foi conversado vira registro para o Claude.
+const K_FILA_OFF = "jarvis_fila_offline", K_REG_OFF = "jarvis_registro_offline";
+const lerLS = k => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch { return []; } };
+const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v.slice(-100))); } catch { /* */ } };
+function guardarOffline(txt, extra = {}) {
+  const fila = lerLS(K_FILA_OFF);
+  fila.push({ id: crypto.randomUUID(), em: new Date().toISOString(), pergunta: txt, historico: hist.slice(-6), conversa: conv.id, cerebro: !!extra.cerebro });
+  gravarLS(K_FILA_OFF, fila);
+  respostaDoCerebro = true;
+  return umDe(["André, tô sem conexão agora, então guardei sua pergunta aqui no iPhone. Assim que a internet voltar eu mando pro Claude e te aviso com a resposta.",
+    "Sem internet por aqui, parceiro. Anotei tudo e, quando a conexão voltar, eu resolvo e te aviso.",
+    "A conexão caiu, André. Sua pergunta tá guardada comigo; volto com a resposta assim que der."]);
+}
+function anotarOffline(pergunta, resposta) {
+  if (navigator.onLine && !db.emCopiaLocal()) return;
+  const r = lerLS(K_REG_OFF); r.push({ em: new Date().toISOString(), pergunta: String(pergunta).slice(0, 500), resposta: String(resposta || "").slice(0, 900) }); gravarLS(K_REG_OFF, r);
+}
+let enviandoFila = false;
+async function enviarFilaOffline() {
+  if (enviandoFila || !navigator.onLine || db.getModo() !== "supabase") return;
+  const fila = lerLS(K_FILA_OFF), reg = lerLS(K_REG_OFF);
+  if (!fila.length && !reg.length) return;
+  enviandoFila = true;
+  try {
+    const cli = await db.supabase();
+    if (reg.length) { // o que conversamos sem conexão vira registro para o Claude (ele recebe junto com a próxima pergunta)
+      const { data } = await cli.from("notas_internas").select("texto").eq("chave", "jarvis_respostas_google").maybeSingle();
+      let l = []; try { l = JSON.parse(data?.texto || "[]"); } catch { /* */ }
+      l.push(...reg.map(x => ({ ...x, via: "JARVIS sem conexão (respostas do próprio app)", registrada: false })));
+      const { error } = await cli.from("notas_internas").upsert({ chave: "jarvis_respostas_google", texto: JSON.stringify(l.slice(-60)), atualizado_em: new Date().toISOString() }, { onConflict: "chave" });
+      if (!error) gravarLS(K_REG_OFF, []);
+    }
+    ponteVistaEm = 0; const viva = await verPonte();
+    for (const q of fila) {
+      const hora = new Date(q.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const pergunta = `[OFFLINE ${hora}] ` + (q.cerebro ? "[CEREBRO] " : "") + q.pergunta;
+      const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta, conversa: q.conversa, historico: q.historico, contexto: "", profundo: false, anexos: [] }).select("id").single();
+      if (error) break; // ainda sem acesso à plataforma: tenta de novo depois
+      gravarLS(K_FILA_OFF, lerLS(K_FILA_OFF).filter(x => x.id !== q.id));
+      if (!viva && !q.cerebro) { // Mac desligado: a reserva responde agora; o Claude recebe o registro depois
+        const rs = await reserva({ pergunta: q.pergunta, historico: q.historico }, p.id);
+        if (rs) {
+          msg(`Resposta da pergunta que você fez sem conexão (${hora}): ${rs}`, "j");
+          cli.from("jarvis_avisos").insert({ origem: "jarvis", titulo: "JARVIS · resposta da pergunta sem conexão", texto: (`Você perguntou (${hora}): ${q.pergunta.slice(0, 200)}\n\n${rs}`).slice(0, 1800), urgente: false }).then(() => {}, () => {});
+        }
+      } // Mac ligado: a ponte responde e manda como aviso no iPhone
+    }
+  } catch { /* segue na próxima tentativa */ } finally { enviandoFila = false; }
+}
+addEventListener("online", () => setTimeout(enviarFilaOffline, 2500));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(enviarFilaOffline, 3000); });
+setInterval(enviarFilaOffline, 60000);
 async function verificarCerebro() {
   if (db.getModo() !== "supabase") return;
   try {
@@ -1220,6 +1275,7 @@ async function apresentacao(txt) {
 async function cerebro(txt, extra = {}) {
   avisoImediato(); // responde na hora ("Boa tarde, André. Já vou verificar…") enquanto consulta o Claude do Mac
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
+  if (!navigator.onLine) return guardarOffline(txt, extra); // sem internet: guarda no aparelho e manda quando voltar
   try {
     const cli = await db.supabase();
     const corpo = { anexos: extra.anexos || [], pergunta: (tomFala ? "[TOM:" + tomFala.slice(0, 180) + "] " : "") + (sextou() ? "[SEXTOU] " : "") + (agenteAtivo ? `[AGENTE:${agenteAtivo.id}] ` : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
@@ -1265,6 +1321,7 @@ async function cerebro(txt, extra = {}) {
     const dom = data.checagem?.dominios?.length ? data.checagem.dominios : (data.fontes || []).map(f => { try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean);
     return data.resposta + (dom.length ? "\n\nFontes: " + [...new Set(dom)].slice(0, 4).join(" · ") : "");
   } catch (e) {
+    if (!navigator.onLine || /fetch|network|load failed|conex/i.test(String(e?.message || e))) return guardarOffline(txt, extra); // a rede caiu no meio
     const rs = await reserva({ pergunta: (sextou() ? "[SEXTOU] " : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), anexos: extra.anexos || [] });
     if (rs) return rs;
     return "André, não consegui estabelecer conexão com o Claude agora (" + (e.message || e) + "). Recomendo tentar novamente em instantes.";
@@ -1685,7 +1742,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j89";
+const VER_J = "j90";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2253,7 +2310,7 @@ async function enviar(txt, op = {}) {
       clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !conv.saudou && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
       if (r && typeof r === "string") { if (conv.saudou) r = semSaudacao(r); else if (RE_SAUDA_INICIO.test(r)) conv.saudou = true; } // saudação só uma vez por conversa (08/12)
-      saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
+      saudouAgora = false; r = fecho(r); anotarOffline(txt, r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = porVoz && !encerrarDepois && !!Rec; if (escutarDepois) escutaAuto = true; responder(r, txt); subEstado(); }) // conversa contínua (08/12): respondeu por voz, o microfone reabre sozinho e espera ele continuar
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
 }
@@ -2438,6 +2495,7 @@ async function iniciar() {
   });
   $("agenteChip")?.addEventListener("click", () => { if (agenteAtivo) { const n = agenteAtivo.nome; definirAgente(null); msg(`Voltei, André! O ${n} segue no time.`, "j"); } });
   verificarCerebro(); setInterval(() => { ponteVistaEm = 0; verPonte(); }, 60000);
+  setTimeout(enviarFilaOffline, 5000); // abriu o app: manda o que ficou guardado sem conexão
   carregarNoticias();
   // aviso que chega enquanto o André fala (ou o JARVIS pensa/fala) espera a vez: nunca atravessa a fala dele
   const responderQuandoLivre = (t, p, n = 0) => (ouvindo || (n < 80 && ["ouvindo", "pensando", "falando"].includes(estadoAtual)))

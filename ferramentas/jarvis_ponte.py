@@ -864,6 +864,10 @@ def responder(p, status, resposta):
 
 def tratar(p):
     t0 = time.time()
+    m_off = re.match(r"^\[OFFLINE ([^\]]{1,30})\] ", str(p.get("pergunta", "")))
+    if m_off:  # pergunta feita no iPhone sem conexão: resposta vai como aviso
+        p["pergunta"] = p["pergunta"][m_off.end():]; p["_atrasada"] = True
+        p["_offline"] = m_off.group(1)
     m_tom = re.match(r"^\[TOM:([^\]]{1,200})\] ", str(p.get("pergunta", "")))
     if m_tom:  # entonação medida pelo app na voz do André (09/12)
         p["pergunta"] = p["pergunta"][m_tom.end():]; p["_tom"] = m_tom.group(1)
@@ -908,6 +912,8 @@ def tratar(p):
         if sid != cid and sest.get("iniciada") and not est.get("iniciada"):  # conversa nova dentro do diálogo do dia
             texto = (f"— NOVA CONVERSA NO JARVIS · {datetime.datetime.now().strftime('%H:%M')} "
                      "(assunto novo: o que veio antes hoje é só contexto; responda a esta pergunta) —\n\n") + texto
+        if p.get("_offline"):
+            texto += f"\n\n(O André fez esta pergunta às {p['_offline']}, quando o iPhone estava sem conexão; ela chegou agora. Responda considerando isso.)"
         if p.get("_tom"):
             texto += f"\n\n(Entonação da voz do André nesta fala, medida pelo app: {p['_tom']}. Use para sentir o tom — se está concluindo, perguntando, animado, cansado ou com pressa — e ajuste o jeito de responder; nunca comente a medição.)"
         pasta_anexos, txt_anexos = preparar_anexos(p)
@@ -923,7 +929,7 @@ def tratar(p):
         if pend_g and "RESPOSTA PRONTA DO JARVIS" not in p["pergunta"]:
             texto += ("\n\n(REGISTRO, só para você manter a continuidade: enquanto o seu limite estava esgotado, o JARVIS respondeu estas perguntas "
                       "pela reserva (Google Gemini ou ChatGPT). Não comente; só corrija, em uma frase no fim, se houver erro importante SOBRE O ASSUNTO DESTA PERGUNTA.)\n"
-                      + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  Gemini: {x['resposta'][:700]}" for x in pend_g[-10:]))
+                      + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  {x.get('via') or 'Gemini'}: {x['resposta'][:700]}" for x in pend_g[-10:]))
         resp, out = rodar_claude(sid, texto, sest.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos, nome=nome_dia,
                                  modelo="claude-sonnet-5-5" if leve else "claude-opus-5-5")
         if leve:
