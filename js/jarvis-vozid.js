@@ -283,10 +283,19 @@ export async function gravarFrase(ms = 5500, aoNivel, streamAberto = null, acAbe
   const stream = streamAberto || await abrirMicrofone();
   const ac = acAberto || new (window.AudioContext || window.webkitAudioContext)();
   const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), ped = [];
-  proc.onaudioprocess = ev => { const d = new Float32Array(ev.inputBuffer.getChannelData(0)); ped.push(d); let s = 0; for (const v of d) s += v * v; aoNivel?.(Math.min(1, Math.sqrt(s / d.length) * 6)); };
+  // grava até ele terminar a frase: começa a contar quando ouve voz e para depois de 1,3 s de silêncio (máx. 12 s)
+  let falou = 0, quieto = 0, fim; const pronto = new Promise(r => { fim = r; });
+  const t0 = Date.now(), lim = Math.max(ms, 12000);
+  proc.onaudioprocess = ev => {
+    const d = new Float32Array(ev.inputBuffer.getChannelData(0)); ped.push(d);
+    let s = 0; for (const v of d) s += v * v; const n = Math.min(1, Math.sqrt(s / d.length) * 6); aoNivel?.(n);
+    const agora = Date.now();
+    if (n > 0.12) { falou = falou || agora; quieto = 0; } else if (falou && !quieto) quieto = agora;
+    if ((falou && quieto && agora - quieto > 1300 && agora - falou > 1500) || agora - t0 > lim || (!falou && agora - t0 > 8000)) fim();
+  };
   src.connect(proc); proc.connect(ac.destination);
   if (ac.state === "suspended") await ac.resume().catch(() => {});
-  await new Promise(r => setTimeout(r, ms));
+  await pronto;
   proc.disconnect(); src.disconnect(); const sr = ac.sampleRate;
   if (!streamAberto) stream.getTracks().forEach(t => t.stop());
   if (!acAberto) ac.close();

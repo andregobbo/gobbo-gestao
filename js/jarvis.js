@@ -1743,7 +1743,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j93";
+const VER_J = "j94";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2233,7 +2233,7 @@ function abrirCadastroVoz() {
   const el = document.createElement("div");
   el.id = "cadastroVoz";
   el.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(2,10,22,.96);color:#d8f3ff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center;font:16px system-ui";
-  el.innerHTML = `<small style="letter-spacing:.2em;opacity:.7">CADASTRO DA SUA VOZ</small><div id="cvPasso" style="opacity:.75"></div>
+  el.innerHTML = `<small style="letter-spacing:.2em;opacity:.7">CADASTRO DA SUA VOZ · ${VER_J}</small><div id="cvPasso" style="opacity:.75"></div>
     <div id="cvFrase" style="font-size:1.35em;line-height:1.4;max-width:560px"></div>
     <div style="width:240px;height:8px;border-radius:4px;background:#0d2a40;overflow:hidden"><div id="cvNivel" style="height:100%;width:0;background:#4fd1ff;transition:width .08s"></div></div>
     <button id="cvGravar" type="button" style="font-size:1.1em;padding:14px 26px;border-radius:30px;border:1px solid #4fd1ff;background:#06324d;color:#fff">🎙 Gravar</button>
@@ -2251,7 +2251,7 @@ function abrirCadastroVoz() {
   const mostrar = () => { q("cvPasso").textContent = `Frase ${i + 1} de ${vozid.FRASES_CADASTRO.length}`; q("cvFrase").textContent = "“" + vozid.FRASES_CADASTRO[i] + "”"; q("cvGravar").textContent = "🎙 Gravar frase " + (i + 1); q("cvGravar").disabled = false; };
   q("cvCancelar").onclick = () => { soltarMic(); el.remove(); retomarSentinela(); };
   q("cvGravar").onclick = async () => {
-    calar(); liberarEscuta(); sessaoAudio("play-and-record"); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
+    calar(); liberarEscuta(); sessaoAudio("play-and-record"); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase (pode falar com calma)";
     try {
       if (!acCad) acCad = new (window.AudioContext || window.webkitAudioContext)(); // criado no toque (o iPhone exige)
       if (acCad.state === "suspended") acCad.resume().catch(() => {});
