@@ -222,14 +222,46 @@ NS_JARVIS = uuid.UUID("6b1d6f2e-8a1c-4d7e-9f3a-2c5b7e9d1a40")
 DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 
 
-def sessao_do_dia(d=None):
+# Sessão renovada a cada ~20 turnos (09/12, palestras da AI Engineer): sessão longa demais faz o modelo "desandar"
+# (fica prolixo e esquece regras). A memória (afinidade, lições, Cérebro) fica fora da sessão e vai inteira para a nova parte;
+# a conversa em andamento leva junto as últimas falas.
+TURNOS_POR_SESSAO = 20
+DIA_ATUAL = os.path.join(SESSOES, "dia_atual.json")
+
+
+def _parte_do_dia(d):
+    try:
+        with open(DIA_ATUAL) as f:
+            x = json.load(f)
+        return int(x.get("parte", 1)) if x.get("data") == d.isoformat() else 1
+    except Exception:  # noqa
+        return 1
+
+
+def sessao_do_dia(d=None, parte=None):
     d = d or datetime.date.today()
-    return str(uuid.uuid5(NS_JARVIS, "jarvis-dia-" + d.isoformat())), f"JARVIS · {DIAS_SEMANA[d.weekday()]}, {d.strftime('%d/%m/%Y')}"
+    parte = parte or _parte_do_dia(d)
+    chave = "jarvis-dia-" + d.isoformat() + (f"-{parte}" if parte > 1 else "")
+    return str(uuid.uuid5(NS_JARVIS, chave)), f"JARVIS · {DIAS_SEMANA[d.weekday()]}, {d.strftime('%d/%m/%Y')}" + (f" · parte {parte}" if parte > 1 else "")
+
+
+def contar_turno(sid, sest):
+    """Conta os turnos da sessão do dia; ao chegar no limite, as próximas perguntas vão para uma parte nova."""
+    sest["turnos"] = sest.get("turnos", 0) + 1
+    d = datetime.date.today(); parte = _parte_do_dia(d)
+    if sid == sessao_do_dia(d, parte)[0] and sest["turnos"] >= TURNOS_POR_SESSAO:
+        os.makedirs(SESSOES, exist_ok=True)
+        with open(DIA_ATUAL, "w") as f:
+            json.dump({"data": d.isoformat(), "parte": parte + 1}, f)
+        log(f"sessão do dia: parte {parte} chegou a {sest['turnos']} turnos; próxima pergunta abre a parte {parte + 1}")
 
 
 def sessao_da_conversa(cid, est):
     """Sessão do Claude desta conversa do app: a do dia em que ela começou (conversas antigas seguem na própria)."""
     if est.get("sessao"):
+        d = datetime.date.today(); parte = _parte_do_dia(d)
+        if parte > 1 and est["sessao"] in {sessao_do_dia(d, k)[0] for k in range(1, parte)}:  # a parte dela já encheu: passa para a atual
+            est["sessao"], est["sessao_nome"] = sessao_do_dia(d, parte); est["mudou_parte"] = True
         return est["sessao"], est.get("sessao_nome")
     if est.get("iniciada"):  # conversa de antes da mudança: continua onde estava
         return cid, None
@@ -237,8 +269,8 @@ def sessao_da_conversa(cid, est):
     est["sessao"], est["sessao_nome"] = sid, nome
     return sid, nome
 
-def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_anexos=None, nome=None, fork=False):
-    cmd = [claude_bin(), "-p", texto, "--output-format", "json", "--model", "claude-opus-5-5",
+def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_anexos=None, nome=None, fork=False, modelo="claude-opus-5-5"):
+    cmd = [claude_bin(), "-p", texto, "--output-format", "json", "--model", modelo,
            "--strict-mcp-config", "--setting-sources", "user"]
     cmd += ["--resume", cid] if iniciada else ["--session-id", cid]
     if nome and not iniciada:
@@ -263,7 +295,7 @@ def rodar_claude(cid, texto, iniciada, executar=False, profundo=False, pasta_ane
     if not iniciada and "already in use" in (r.stderr or r.stdout or ""):
         # a conversa já tinha sido criada numa tentativa anterior (ex.: bateu no limite no meio): continua nela
         est = estado(cid); est["iniciada"] = True; gravar_estado(cid, est)
-        return rodar_claude(cid, texto, True, executar, profundo, pasta_anexos, nome, fork)
+        return rodar_claude(cid, texto, True, executar, profundo, pasta_anexos, nome, fork, modelo)
     try:
         out = json.loads(r.stdout)
     except Exception:
@@ -288,11 +320,16 @@ def afinidade():
 def guardar_afinidade(fatos):
     try:
         lista = afinidade()
-        ja = {x.get("texto", "").strip().lower() for x in lista}
+        ja = {x.get("texto", "").strip().lower(): x for x in lista}
+        hoje = datetime.date.today().isoformat(); reforcou = 0
+        for f in fatos[:3]:
+            x = ja.get(f.strip().lower())
+            if x:  # o mesmo fato apareceu de novo: conta como uso (fica mais forte; o estudo da noite esquece o que não se usa)
+                x["n"] = x.get("n", 1) + 1; x["ult"] = hoje; reforcou += 1
         novos = [f.strip()[:240] for f in fatos[:3] if f.strip() and not SIGILOSO.search(f) and f.strip().lower() not in ja]
-        if not novos:
+        if not novos and not reforcou:
             return
-        lista += [{"em": datetime.date.today().isoformat(), "texto": f} for f in novos]
+        lista += [{"em": hoje, "texto": f, "origem": "conversa"} for f in novos]
         lista = lista[-120:]
         api("POST", "/rest/v1/notas_internas?on_conflict=chave", {"chave": "jarvis_afinidade", "texto": json.dumps(lista, ensure_ascii=False),
             "atualizado_em": agora_iso()}, {"Prefer": "resolution=merge-duplicates"})
@@ -843,9 +880,24 @@ def tratar(p):
             threading.Thread(target=executar_alteracao, args=(p, cid), daemon=True).start()
             log(f"exec {p['id'][:8]} conversa {cid[:8]} iniciada")
             return
-        sid, nome_dia = sessao_da_conversa(cid, est)
+        # Modelo certo para cada momento (09/12, lição do Tolan): a "resposta pronta" (o app já tem os dados; só dar o tom)
+        # vai para o Sonnet numa sessão leve própria do dia — mais rápido e econômico, sem quebrar o cache da sessão principal.
+        # Pergunta de verdade, análise e momentos importantes continuam no Opus.
+        leve = "RESPOSTA PRONTA DO JARVIS" in p["pergunta"] and not p.get("anexos") and not p.get("_cerebro") and not p.get("_agente")
+        if leve:
+            sid = str(uuid.uuid5(NS_JARVIS, "jarvis-leve-" + datetime.date.today().isoformat())); nome_dia = None
+        else:
+            sid, nome_dia = sessao_da_conversa(cid, est)
         sest = estado(sid) if sid != cid else est
-        texto = montar_texto(p, est.get("iniciada"), sest if sid != cid else est)
+        texto = montar_texto(p, est.get("iniciada") and sest.get("iniciada") and not leve, sest if sid != cid else est)
+        if est.pop("mudou_parte", False) and p.get("historico"):  # a conversa veio de uma parte cheia: leva as últimas falas
+            hist = "\n".join(("André: " if m.get("role") == "user" else "JARVIS: ") + str(m.get("content", ""))[:800] for m in p["historico"][-8:])
+            texto += f"\n\n(Continuação de uma conversa em andamento. Últimas falas:)\n{hist}"
+        if not leve:
+            ditas = sest.pop("ditas_leve", None) or estado("leve-" + datetime.date.today().isoformat()).get("ditas")
+            if ditas:  # o que foi respondido no modo rápido desde a última pergunta aqui: para manter a continuidade
+                texto += "\n\n(Registro: enquanto isso você respondeu pelo modo rápido, não comente:)\n" + "\n".join("- " + x for x in ditas[-6:])
+                gravar_estado("leve-" + datetime.date.today().isoformat(), {})
         if sid != cid and sest.get("iniciada") and not est.get("iniciada"):  # conversa nova dentro do diálogo do dia
             texto = (f"— NOVA CONVERSA NO JARVIS · {datetime.datetime.now().strftime('%H:%M')} "
                      "(assunto novo: o que veio antes hoje é só contexto; responda a esta pergunta) —\n\n") + texto
@@ -863,10 +915,17 @@ def tratar(p):
             texto += ("\n\n(REGISTRO, só para você manter a continuidade: enquanto o seu limite estava esgotado, o JARVIS respondeu estas perguntas "
                       "pela reserva (Google Gemini ou ChatGPT). Não comente; só corrija, em uma frase no fim, se houver erro importante SOBRE O ASSUNTO DESTA PERGUNTA.)\n"
                       + "\n".join(f"- {x['em']} · André: {x['pergunta'][:300]}\n  Gemini: {x['resposta'][:700]}" for x in pend_g[-10:]))
-        resp, out = rodar_claude(sid, texto, sest.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos, nome=nome_dia)
-        est["iniciada"] = True
-        if sid != cid:
+        resp, out = rodar_claude(sid, texto, sest.get("iniciada"), profundo=p.get("profundo"), pasta_anexos=pasta_anexos, nome=nome_dia,
+                                 modelo="claude-sonnet-5-5" if leve else "claude-opus-5-5")
+        if leve:
+            sest["iniciada"] = True; gravar_estado(sid, sest)
+            kl = "leve-" + datetime.date.today().isoformat(); el = estado(kl)
+            el["ditas"] = (el.get("ditas") or [])[-5:] + [re.sub(r"\s+", " ", resp)[:300]]; gravar_estado(kl, el)
+        else:
+            est["iniciada"] = True
+        if sid != cid and not leve:
             sest["iniciada"] = True; sest["nome"] = nome_dia or sest.get("nome"); sest["no_claude"] = False  # reabre atualizado no fim
+            contar_turno(sid, sest)
             gravar_estado(sid, sest)
         if pend_g and "RESPOSTA PRONTA DO JARVIS" not in p["pergunta"]:
             marcar_google_registradas(lista_g)

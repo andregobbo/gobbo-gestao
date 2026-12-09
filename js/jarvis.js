@@ -1658,7 +1658,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j85";
+const VER_J = "j86";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1747,11 +1747,26 @@ function falar(texto) {
   if (!ackAtivo && "speechSynthesis" in window) speechSynthesis.cancel();
   const pulso = setInterval(() => { if (voz.falando()) planeta.pulso(.45 + Math.random() * .4); }, 170);
   voz.falar(partes, { esperar: ackAtivo,
-    aoComecar: p => { if (id === falaId) { estado("falando"); legenda(p); } },
+    aoComecar: p => { marcarFala("resp"); if (id === falaId) { estado("falando"); legenda(p); } },
     aoTerminar: () => { clearInterval(pulso); ackAtivo = false; if (id === falaId) aoTerminarFala(); },
     aoFalhar: (resto, e) => { clearInterval(pulso); ackAtivo = false; db.registrarErro("voz-neural", String(e?.message || e), VER_J);
       if (id === falaId) { legenda(resto.join(" ")); setTimeout(() => { if (id === falaId) aoTerminarFala(); }, 2500); } } }); // identidade: não troca de voz
   return true;
+}
+// Tempo real que o André sente (09/12): do fim da fala dele até a 1ª palavra do JARVIS (o "um instante" e a resposta).
+// Fica em notas_internas "jarvis_latencias" (últimas 300); o estudo da noite olha a média e o pior caso (P95).
+function marcarFala(tipo) {
+  if (!medida) return;
+  const ms = Date.now() - medida.fim;
+  if (tipo === "ack") { if (medida.ack == null) medida.ack = ms; return; }
+  const m = medida; medida = null;
+  if (db.getModo() !== "supabase" || ms > 600000) return;
+  filaSit = filaSit.then(async () => {
+    const nota = D().notas_internas?.find(x => x.chave === "jarvis_latencias");
+    let l = []; try { l = JSON.parse(nota?.texto || "[]"); } catch { /* */ }
+    l.push({ em: new Date().toISOString().slice(0, 16), ack: m.ack ?? null, resp: ms, fim: m.por, pal: m.palavras, ap: trava.aparelho(), v: VER_J });
+    await db.salvarMuitos("notas_internas", [{ chave: "jarvis_latencias", texto: JSON.stringify(l.slice(-300)), atualizado_em: new Date().toISOString() }], "chave");
+  }).catch(() => {});
 }
 function falarAparelho(texto) {
   if (!vozLigada || !("speechSynthesis" in window) || !vozPt) return false; // sem a voz definida: só texto
@@ -1772,7 +1787,7 @@ function falarAparelho(texto) {
   setTimeout(() => partes.forEach((p, i) => {
     const u = new SpeechSynthesisUtterance(p);
     u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.05); u.pitch = tomVoz();
-    u.onstart = () => { comecou = true; if (id === falaId) { estado("falando"); legenda(p); planeta.pulso(.8); } };
+    u.onstart = () => { comecou = true; marcarFala("resp"); if (id === falaId) { estado("falando"); legenda(p); planeta.pulso(.8); } };
     u.onboundary = () => planeta.pulso(.6); // cada palavra dá um pulso no planeta
     u.onerror = () => { if (id === falaId) aoTerminarFala(); };
     if (i === partes.length - 1) u.onend = () => { if (id === falaId) aoTerminarFala(); };
@@ -1785,7 +1800,7 @@ function falarAck(t) {
   if (!vozLigada) return;
   if (voz.ligada()) {
     ackAtivo = true; pausarSentinela(); sessaoAudio("playback");
-    voz.falar([t], { rapido: true, aoTerminar: () => { ackAtivo = false; }, aoFalhar: () => { ackAtivo = false; } });
+    voz.falar([t], { rapido: true, aoComecar: () => marcarFala("ack"), aoTerminar: () => { ackAtivo = false; }, aoFalhar: () => { ackAtivo = false; } });
     return;
   }
   falarAckAparelho(t);
@@ -1793,7 +1808,7 @@ function falarAck(t) {
 function falarAckAparelho(t) {
   if (!vozLigada || !("speechSynthesis" in window) || !vozPt) return;
   const u = new SpeechSynthesisUtterance(t); u.lang = "pt-BR"; if (vozPt) u.voice = vozPt; u.rate = ritmoVoz(1.08); u.pitch = tomVoz();
-  ackAtivo = true; u.onend = u.onerror = () => { ackAtivo = false; };
+  ackAtivo = true; u.onstart = () => marcarFala("ack"); u.onend = u.onerror = () => { ackAtivo = false; };
   pausarSentinela(); sessaoAudio("playback"); speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), ehIOS ? 120 : 0);
 }
 /** Interrompe o JARVIS no meio da fala. */
@@ -1841,16 +1856,23 @@ function desligarMedidor() {
 // - Antes de ele começar a falar, espera até 12 s.
 // - O iPhone desliga o reconhecimento sozinho nas pausas: religamos (por até 3 minutos de fala) juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
-let recBase = "", recParado = false, recReinicios = 0, recInicio = 0;
+let recBase = "", recParado = false, recReinicios = 0, recInicio = 0, recUltimaFala = 0;
 let escutaAuto = false, ultimaEnviada = { t: "", em: 0 }; // microfone reaberto sozinho depois da resposta: se ele não falar em 8 s, fecha quieto
+// Ouvir mais esperto (09/12, palestras de voz da AI Engineer): o fim da fala é decidido pelo SENTIDO, não só pelo silêncio.
+// Pergunta que o aparelho já fechou com "?" e não ficou pendurada vai em 2,3 s; frase fechada com ponto, 3,2 s;
+// o resto continua com a calma de 4,2 s, e frase pendurada ("e também…") espera 7 s.
+const PAUSA_PERGUNTA = 2300, PAUSA_FRASE = 3200;
+let recFimPor = "", medida = null; // qual regra encerrou a fala; tempo real do fim da fala até a 1ª palavra do JARVIS
 const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, ESPERA_AUTO = 8000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
   clearTimeout(recSilencio);
   if (recSegurando) return;
   const tudo = juntarFala(recTxt, recInter);
-  const espera = !tudo ? (escutaAuto ? ESPERA_AUTO : ESPERA_INICIO) : (FIM_PENDURADO.test(sem(tudo)) ? PAUSA_PENSANDO : PAUSA_FIM);
-  recSilencio = setTimeout(pararOuvir, espera);
+  const n = tudo ? tudo.split(/\s+/).length : 0, pend = tudo && FIM_PENDURADO.test(sem(tudo).replace(/[?!.,]+$/, ""));
+  const tipo = !tudo ? "sem_fala" : pend ? "pendurado" : (/\?\s*$/.test(tudo) && n >= 3) ? "pergunta" : (/[.!]\s*$/.test(tudo) && n >= 4) ? "frase" : "pausa";
+  const espera = { sem_fala: escutaAuto ? ESPERA_AUTO : ESPERA_INICIO, pendurado: PAUSA_PENSANDO, pergunta: PAUSA_PERGUNTA, frase: PAUSA_FRASE, pausa: PAUSA_FIM }[tipo];
+  recSilencio = setTimeout(() => { recFimPor = tipo; pararOuvir(); }, espera);
 }
 function pararOuvir() {
   recParado = true;
@@ -1875,7 +1897,7 @@ function fimOuvir() {
     legenda("Peguei só “" + tudo + "”. Toque no microfone e complete, André."); setTimeout(() => legenda(""), 6000);
     estado("pronto"); retomarSentinela(); return;
   }
-  if (tudo && !recEnviado) { recEnviado = true; enviar(tudo, { voz: true }); }
+  if (tudo && !recEnviado) { recEnviado = true; medida = { fim: recUltimaFala || Date.now(), por: recFimPor || "toque", palavras: tudo.split(/\s+/).length }; recFimPor = ""; enviar(tudo, { voz: true }); }
   else if (estadoAtual === "ouvindo") { $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); }
 }
 function ouvir(op = {}) {
@@ -1886,7 +1908,7 @@ function ouvir(op = {}) {
   calar();
   pausarSentinela(); sessaoAudio("play-and-record");
   if (!op.auto) escutaAuto = false;
-  recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar;
+  recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar; recFimPor = ""; recUltimaFala = 0;
   recBase = (op.inicio || "").trim(); recTxt = recBase; recParado = false; recReinicios = 0; recInicio = Date.now();
   if (recBase) $("texto").value = recBase;
   iniciarRec();
@@ -1925,7 +1947,7 @@ function iniciarRec() {
     if (recInter && sem(recTxt).endsWith(sem(recInter))) recInter = "";
     const tudo = juntarFala(recTxt, recInter);
     $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
-    planeta.pulso(.3); armarSilencio();
+    recUltimaFala = Date.now(); planeta.pulso(.3); armarSilencio();
   };
   rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; if (escutaAuto) { escutaAuto = false; estado("pronto"); retomarSentinela(); return; } responder("Preciso de permissão do microfone para ouvir você."); } }; // escuta automática bloqueada: fica quieto
   rec.onend = () => {
