@@ -1235,6 +1235,10 @@ async function cerebro(txt, extra = {}) {
         const rs = await reserva(corpo); if (rs) return rs;
         r = null; ultimoErroPonte = "ocupado";
       }
+      if (r && /\[\[ENCERRAR\]\]/.test(r)) { // o Claude entendeu pelo tom que ele estava encerrando: fecha e o estudo da noite aprende a frase
+        r = r.replace(/\s*\[\[ENCERRAR\]\]\s*/g, " ").trim(); encerrarDepois = true; aguardandoMais = false;
+        ultimoEncerramento = { fala: txt.slice(0, 200), em: Date.now() }; registrarSituacao("encerramento_pelo_tom", { fala: txt.slice(0, 200) });
+      }
       if (r) { conv.noClaude = true; respostaDoCerebro = true; perguntaDoCerebro = /\?\s*$/.test(r); db.recarregar?.().catch(() => {}); return r; }
       if (ultimoErroPonte === "dormindo" && !chaveNuvem) {
         const rs = await reserva(corpo, ultimaPerguntaId); if (rs) return "O Mac tá cochilando, então fui pela reserva. " + rs;
@@ -1267,7 +1271,7 @@ async function cerebro(txt, extra = {}) {
 }
 
 // encerrar a conversa (09/12): a frase inteira é de despedida/fechamento, com "obrigado", "Jarvis", "certo" em volta
-const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "brigad[oa]", "(?:muito )?(?:otima|boa|excelente|perfeita|show de) resposta", "excelente", "maravilha", "fiquei (?:muito )?(?:feliz|satisfeito)", "gostei(?: muito| demais)?", "agradec[a-z]*", "grat[oa]", "valeu", "vlw", "jarvis", "jarbas", "jarviz", "nao", "nada", "muito", "certo",
+const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "brigad[oa]", "(?:muito )?(?:otima|boa|excelente|perfeita|show de) resposta", "excelente", "maravilha", "(?:muito |bem )?bom", "(?:muito |bem )?boa", "sensacional", "incrivel", "show demais", "adorei", "curti", "fiquei (?:muito )?(?:feliz|satisfeito)", "(?:gostei|adorei|amei|curti)(?: muito| demais| bastante)?(?: (?:dessa|desta|disso|da|dessa sua|da sua|desse|deste)(?: sua)?(?: resposta| forma| jeito| explicacao| conversa)?)?", "agradec[a-z]*", "grat[oa]", "valeu", "vlw", "jarvis", "jarbas", "jarviz", "nao", "nada", "muito", "certo",
   "ok", "okay", "beleza", "blz", "perfeito", "otimo", "show", "top", "massa", "joia", "legal", "demais", "entendi", "entendido", "anotado", "combinado", "fechado", "fechou",
   "tudo (?:certo|bem|otimo|joia|beleza|tranquilo)", "ta (?:bom|otimo|certo|perfeito|joia|beleza)", "ta", "tranquilo", "show de bola", "ajudou(?: muito| demais)?", "me ajudou(?: muito| demais)?",
   "foi (?:otimo|top|muito bom|perfeito|show)", "meu (?:amigo|parceiro|querido)", "amigo", "parceiro", "cara", "entao", "e isso(?: ai)?", "era (?:so )?isso", "so isso",
@@ -1277,6 +1281,15 @@ const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "briga
 // pedido explícito de encerrar no meio de outras palavras ("muito obrigado, ótima resposta, vamos encerrar a conversa, boa noite")
 const RE_FECHA_EXPLICITO = /^(?!.*\b(e depois|e me|e manda|antes de|mas antes)\b)(?=(?:\S+\s+){0,30}\S*$).*\b(?:(?:vamos|pode|podemos|bora|ja pode|quero|vou)\s+)?(?:encerr|finaliz|fech|termin)[a-z]*\s+(?:a |nossa |essa |esta |o )?(?:conversa|papo)\b/;
 const RE_SO_AGRADECER = new RegExp("^\\s*" + _CORTES + "$");
+// Frases que o JARVIS aprendeu (09/12): o estudo da noite lê como o André encerra (e quando ele NÃO estava encerrando)
+// e grava em notas_internas "jarvis_frases_aprendidas" { encerrar: [...], continuar: [...] }. Conversa a conversa, ele acerta mais.
+const limpaFrase = t => sem(t).replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+function fraseAprendida(tipo, t) {
+  let l = []; try { l = JSON.parse(D().notas_internas?.find(x => x.chave === "jarvis_frases_aprendidas")?.texto || "{}")[tipo] || []; } catch { /* */ }
+  const c = limpaFrase(t); if (!c || c.split(" ").length > 25) return false;
+  return l.some(f => { f = limpaFrase(f); return f && (c === f || (f.split(" ").length >= 2 && c.endsWith(f))); });
+}
+let ultimoEncerramento = null; // se ele voltar logo depois, era engano: vira lição
 const ehAgradecimento = t => /(obrigad|brigad|valeu|vlw|agradec|grat[oa]|ajudou|era (so )?isso|so isso|mais nada|nada mais)/.test(t) && t.split(/\s+/).length <= 20 && RE_SO_AGRADECER.test(t);
 const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja pode )?(?:" +
   "(?:fech|encerr|finaliz|termin)[a-z]*(?: (?:a|nossa|essa|esta|o|por|de)?\\s?(?:conversa|papo|caixa|aqui|ai|tudo|janela|por aqui|por hoje))?" +
@@ -1284,7 +1297,7 @@ const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja 
   "|(?:nao )?precis[oa] (?:de )?mais nada|mais nada|nada mais|(?:pode )?(?:ir )?descansar|pode desligar|desliga(?:r)?(?: ai)?|(?:pode )?(?:deixar|parar) por aqui" +
   ")" + _CORTES + "$");
 const RE_REPETIR = /^\s*(jarvis[\s,]*)?((pode |por favor )?(repit|repet)[a-z]*( (de novo|novamente|a resposta|o que (voce )?(disse|falou)|em audio|por favor|pra mim))*|(responda|fala|fale|diga|me responde)( isso)? (de novo|novamente)( em audio)?|o telefone tocou[a-z ,]{0,40}|nao ouvi[a-z ,]{0,30}|(fala|fale|diz|diga) de novo)[\s.!?]*$/;
-const RE_ELOGIO = /(gostei (bastante|muito|demais)|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
+const RE_ELOGIO = /(muito bom(?! dia)|\b(otima|excelente|perfeita|boa) resposta|show de bola|top demais|\bgostei\b|de parabens|\bparabens\b|mandou (muito )?bem|caminho certo|ficou (otimo|perfeito|show|excelente)|resposta (perfeita|excelente|otima))/;
 
 // ---------------- aprendizado contínuo (09/12): cada situação da conversa vira matéria de estudo ----------------
 // O app anota o que aconteceu (interrupções, correções, elogios, repetições, fala cortada…) em notas_internas
@@ -1436,9 +1449,17 @@ function interpretar(txt) {
     const ult = [...hist].reverse().find(h => h.role === "assistant");
     if (ult) { registrarSituacao("pediu_repetir", { fala: txt.slice(0, 160) }); porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
   }
-  if ((RE_ENCERRAR.test(t) || RE_FECHA_EXPLICITO.test(t) || (hist.length && ehAgradecimento(t))) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
+  if (ultimoEncerramento && Date.now() - ultimoEncerramento.em < 45000) { // fechou e ele voltou em seguida: talvez não estivesse encerrando
+    registrarSituacao("reabriu_apos_encerrar", { fala_de_encerramento: ultimoEncerramento.fala, nova_fala: txt.slice(0, 200) });
+  }
+  ultimoEncerramento = null;
+  if ((RE_ENCERRAR.test(t) || RE_FECHA_EXPLICITO.test(t) || (hist.length && (ehAgradecimento(t) || fraseAprendida("encerrar", txt)))) && !fraseAprendida("continuar", txt) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
     encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
-    return /nova conversa/.test(t) ? "Feito, André. Conversa fechada; quando quiser, começamos outra." : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
+    ultimoEncerramento = { fala: txt.slice(0, 200), em: Date.now() };
+    const curtiu = hist.length && (RE_ELOGIO.test(t) || RE_ESTILO.test(t)); // "muito bom, obrigado, gostei dessa": guarda a resposta como referência ANTES de fechar
+    if (curtiu) { guardarEstilo("elogio: " + txt).catch(() => {}); registrarSituacao("elogio", { fala: txt.slice(0, 300), resposta_elogiada: String(hist[hist.length - 1]?.content || "").slice(0, 400) }); }
+    const fim = /nova conversa/.test(t) ? "Feito, André. Conversa fechada; quando quiser, começamos outra." : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
+    return curtiu ? umDe(["Que bom que curtiu, André! Já guardei essa no meu caderno. ", "Anotado que você gostou, parceiro, vou seguir nessa linha. ", "Valeu, André! Essa vai pro caderno de estilo. "]) + fim : fim;
   }
   if (RE_ELOGIO.test(t) && !RE_ESTILO.test(t) && hist.length) { // elogio: registra a resposta como referência e segue a conversa normal
     guardarEstilo("elogio: " + txt).catch(() => {});
@@ -1658,7 +1679,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j86";
+const VER_J = "j87";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
