@@ -1728,7 +1728,7 @@ function aoTerminarFala() {
   if (ytFundo) { ytFundo = false; yt.parar(); } // terminou o bom dia: a música sai em fade
   if (Date.now() < spotifyFundoAte) spotify.comando("continua")?.catch(() => {}); // se a fala pausou o Spotify, ele volta
   if (reuniao && !reuniao.rec) { setTimeout(ouvirReuniao, 400); return; } // modo reunião: começa a anotar quando ele termina de falar
-  if (escutarDepois && Rec && !document.hidden && document.documentElement.classList.contains("conversando")) { escutarDepois = false; setTimeout(() => { if (!ouvindo && escutaAuto) ouvir({ auto: true }); }, 350); } else { escutarDepois = false; escutaAuto = false; retomarSentinela(); }
+  if (escutarDepois && Rec && !document.hidden && !document.getElementById("cadastroVoz") && document.documentElement.classList.contains("conversando")) { escutarDepois = false; setTimeout(() => { if (!ouvindo && escutaAuto) ouvir({ auto: true }); }, 350); } else { escutarDepois = false; escutaAuto = false; retomarSentinela(); }
 }
 // iPhone: o Safari só deixa o site falar depois de uma fala iniciada por um toque do André. No 1º toque (ou no botão do
 // microfone) fazemos uma fala muda para liberar a voz; e a sessão de áudio vai para "reprodução" na hora de falar
@@ -1742,7 +1742,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j90";
+const VER_J = "j91";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2238,22 +2238,38 @@ function abrirCadastroVoz() {
     <button id="cvGravar" type="button" style="font-size:1.1em;padding:14px 26px;border-radius:30px;border:1px solid #4fd1ff;background:#06324d;color:#fff">🎙 Gravar</button>
     <button id="cvCancelar" type="button" style="background:none;border:none;color:#8fb3c7;text-decoration:underline">cancelar</button>`;
   document.body.appendChild(el);
-  const gravs = []; let i = 0;
+  const gravs = []; let i = 0, mic = null, acCad = null;
   const q = id => el.querySelector("#" + id);
+  const soltarMic = () => { try { mic?.getTracks().forEach(t => t.stop()); acCad?.close(); } catch { /* */ } mic = null; acCad = null; };
+  const liberarEscuta = () => { // o microfone tem que estar livre: para a escuta contínua e a captação
+    escutaAuto = false; escutarDepois = false; pausarSentinela();
+    if (ouvindo && rec) { recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); }
+    vozid.fecharCaptura();
+  };
+  liberarEscuta();
   const mostrar = () => { q("cvPasso").textContent = `Frase ${i + 1} de ${vozid.FRASES_CADASTRO.length}`; q("cvFrase").textContent = "“" + vozid.FRASES_CADASTRO[i] + "”"; q("cvGravar").textContent = "🎙 Gravar frase " + (i + 1); q("cvGravar").disabled = false; };
-  q("cvCancelar").onclick = () => el.remove();
+  q("cvCancelar").onclick = () => { soltarMic(); el.remove(); retomarSentinela(); };
   q("cvGravar").onclick = async () => {
-    calar(); pausarSentinela(); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
-    try { gravs.push(await vozid.gravarFrase(5500, n => { q("cvNivel").style.width = Math.round(n * 100) + "%"; })); }
-    catch { q("cvFrase").textContent = "Não consegui usar o microfone. Libere o microfone para o JARVIS e tente de novo."; q("cvGravar").disabled = false; return; }
+    calar(); liberarEscuta(); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
+    try {
+      if (!acCad) acCad = new (window.AudioContext || window.webkitAudioContext)(); // criado no toque (o iPhone exige)
+      if (acCad.state === "suspended") acCad.resume().catch(() => {});
+      if (!mic) { if (ouvindo || voz.falando()) await new Promise(r => setTimeout(r, 500)); mic = await vozid.abrirMicrofone(); }
+      gravs.push(await vozid.gravarFrase(5500, n => { q("cvNivel").style.width = Math.round(n * 100) + "%"; }, mic, acCad));
+    } catch (e) {
+      const nome = e?.name || "erro"; db.registrarErro("voz-cadastro", `${nome}: ${e?.message || e}`, VER_J); soltarMic();
+      q("cvFrase").textContent = nome === "NotAllowedError" ? "O iPhone não deixou usar o microfone. Em Ajustes › Safari › Microfone (ou no aA da barra), permita para o JARVIS e toque em gravar de novo."
+        : `O microfone estava ocupado (${nome}). Toque em gravar de novo.`;
+      q("cvGravar").disabled = false; q("cvGravar").textContent = "🎙 Gravar frase " + (i + 1); return;
+    }
     q("cvNivel").style.width = "0";
     if (++i < vozid.FRASES_CADASTRO.length) return mostrar();
-    q("cvPasso").textContent = ""; q("cvFrase").textContent = "Criando a sua impressão de voz…"; q("cvGravar").style.display = "none";
-    let r; try { r = await vozid.cadastrar(gravs); } catch (e) { r = { ok: false, motivo: String(e.message || e) }; }
+    soltarMic(); q("cvPasso").textContent = ""; q("cvFrase").textContent = "Criando a sua impressão de voz…"; q("cvGravar").style.display = "none";
+    let r; try { r = await vozid.cadastrar(gravs); } catch (e) { r = { ok: false, motivo: String(e.message || e) }; db.registrarErro("voz-cadastro", "processar: " + r.motivo, VER_J); }
     if (r.ok) {
       registrarAcesso("voz_cadastrada", "semelhança entre as frases: " + r.intra.join(", ")).catch(() => {});
       q("cvFrase").textContent = "Pronto! Agora eu reconheço a sua voz.";
-      setTimeout(() => { el.remove(); responder("Pronto, André! Sua voz tá cadastrada. A cada conversa eu reconheço melhor, e se outra pessoa falar comigo, eu pergunto quem é e te aviso."); }, 1800);
+      setTimeout(() => { el.remove(); retomarSentinela(); responder("Pronto, André! Sua voz tá cadastrada. A cada conversa eu reconheço melhor, e se outra pessoa falar comigo, eu pergunto quem é e te aviso."); }, 1800);
     } else {
       q("cvFrase").textContent = "Não deu certo: " + r.motivo + ". Vamos de novo, num lugar mais silencioso?";
       gravs.length = 0; i = 0; q("cvGravar").style.display = ""; setTimeout(mostrar, 2600);

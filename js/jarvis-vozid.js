@@ -262,16 +262,30 @@ export const FRASES_CADASTRO = [
   "Liga pra Gabriela e avisa que eu chego mais tarde hoje.",
   "Valeu, Jarvis, ótima resposta. Pode encerrar a conversa.",
 ];
-/** Grava uma frase por toque (ms de duração). Devolve { pcm, sr }. */
-export async function gravarFrase(ms = 5500, aoNivel) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
-  const ac = new (window.AudioContext || window.webkitAudioContext)();
+/** Abre o microfone uma vez para o cadastro inteiro (o iPhone recusa aberturas seguidas). Tenta de novo se estiver ocupado. */
+export async function abrirMicrofone() {
+  fecharCaptura();
+  for (let t = 0; ; t++) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: AUDIO }); }
+    catch (e) {
+      if (t === 0 && e?.name === "OverconstrainedError") { try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { /* */ } }
+      if (t >= 2 || e?.name === "NotAllowedError") throw e;
+      await new Promise(r => setTimeout(r, 700));
+    }
+  }
+}
+/** Grava uma frase por toque (ms de duração). Devolve { pcm, sr }. stream: o microfone já aberto (abrirMicrofone). */
+export async function gravarFrase(ms = 5500, aoNivel, streamAberto = null, acAberto = null) {
+  const stream = streamAberto || await abrirMicrofone();
+  const ac = acAberto || new (window.AudioContext || window.webkitAudioContext)();
   const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), ped = [];
   proc.onaudioprocess = ev => { const d = new Float32Array(ev.inputBuffer.getChannelData(0)); ped.push(d); let s = 0; for (const v of d) s += v * v; aoNivel?.(Math.min(1, Math.sqrt(s / d.length) * 6)); };
   src.connect(proc); proc.connect(ac.destination);
   if (ac.state === "suspended") await ac.resume().catch(() => {});
   await new Promise(r => setTimeout(r, ms));
-  proc.disconnect(); stream.getTracks().forEach(t => t.stop()); const sr = ac.sampleRate; ac.close();
+  proc.disconnect(); src.disconnect(); const sr = ac.sampleRate;
+  if (!streamAberto) stream.getTracks().forEach(t => t.stop());
+  if (!acAberto) ac.close();
   const pcm = new Float32Array(ped.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of ped) { pcm.set(p, o); o += p.length; }
   return { pcm, sr };
 }
