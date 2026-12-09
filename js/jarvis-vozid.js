@@ -166,6 +166,7 @@ export function marcarCaptura(v) { localStorage.setItem(K_CAPTURA, v); }
 export async function iniciarCaptura() {
   if (cap) { cap.pedacos = []; cap.tempos = []; cap.vivo = []; cap.gravando = true; clearTimeout(timerFecha); return true; } // reaproveita o microfone já aberto (sem novo pedido de permissão)
   if (!navigator.mediaDevices?.getUserMedia) return false;
+  modoGravar();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
     const ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -263,13 +264,16 @@ export const FRASES_CADASTRO = [
   "Valeu, Jarvis, ótima resposta. Pode encerrar a conversa.",
 ];
 /** Abre o microfone uma vez para o cadastro inteiro (o iPhone recusa aberturas seguidas). Tenta de novo se estiver ocupado. */
+// No iPhone, com o áudio em modo "playback" (o JARVIS falando), abrir o microfone dá InvalidStateError: troca antes.
+function modoGravar() { try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch { /* */ } }
 export async function abrirMicrofone() {
-  fecharCaptura();
+  fecharCaptura(); modoGravar();
   for (let t = 0; ; t++) {
     try { return await navigator.mediaDevices.getUserMedia({ audio: AUDIO }); }
     catch (e) {
       if (t === 0 && e?.name === "OverconstrainedError") { try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { /* */ } }
       if (t >= 2 || e?.name === "NotAllowedError") throw e;
+      modoGravar();
       await new Promise(r => setTimeout(r, 700));
     }
   }

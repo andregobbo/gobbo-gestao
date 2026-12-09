@@ -1743,7 +1743,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j92";
+const VER_J = "j93";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2251,7 +2251,7 @@ function abrirCadastroVoz() {
   const mostrar = () => { q("cvPasso").textContent = `Frase ${i + 1} de ${vozid.FRASES_CADASTRO.length}`; q("cvFrase").textContent = "“" + vozid.FRASES_CADASTRO[i] + "”"; q("cvGravar").textContent = "🎙 Gravar frase " + (i + 1); q("cvGravar").disabled = false; };
   q("cvCancelar").onclick = () => { soltarMic(); el.remove(); retomarSentinela(); };
   q("cvGravar").onclick = async () => {
-    calar(); liberarEscuta(); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
+    calar(); liberarEscuta(); sessaoAudio("play-and-record"); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
     try {
       if (!acCad) acCad = new (window.AudioContext || window.webkitAudioContext)(); // criado no toque (o iPhone exige)
       if (acCad.state === "suspended") acCad.resume().catch(() => {});
