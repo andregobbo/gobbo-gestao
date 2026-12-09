@@ -9,6 +9,10 @@ const ORT_URL = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/or
 const MODELO = new URL("../modelos/voz/voxceleb_resnet34.onnx", import.meta.url).href;
 const K_PERFIL = "jarvis_voz_perfil";
 const K_CAPTURA = "jarvis_voz_captura"; // "ok" | "falhou": o iPhone deixou ouvir e captar ao mesmo tempo?
+// Microfone com o tratamento de voz do aparelho: cancela eco (a voz do próprio JARVIS), suprime ruído e, onde o navegador
+// oferece, isola a voz de quem está perto do microfone (voiceIsolation). O reconhecimento de fala do iPhone usa o mesmo
+// processamento de voz do sistema (e o "Isolamento de Voz" da Central de Controle, quando ligado).
+const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true, channelCount: 1 };
 export const LIMIAR_ANDRE = 0.5, LIMIAR_OUTRO = 0.35, MIN_VOZ_S = 1.5;
 
 // ---------------- perfil ----------------
@@ -160,17 +164,17 @@ let cap = null; // { stream, ac, proc, pedacos, sr, vivo:[{f,e}] }
 export const capturaPermitida = () => localStorage.getItem(K_CAPTURA) !== "falhou";
 export function marcarCaptura(v) { localStorage.setItem(K_CAPTURA, v); }
 export async function iniciarCaptura() {
-  if (cap) { cap.pedacos = []; cap.vivo = []; cap.gravando = true; clearTimeout(timerFecha); return true; } // reaproveita o microfone já aberto (sem novo pedido de permissão)
+  if (cap) { cap.pedacos = []; cap.tempos = []; cap.vivo = []; cap.gravando = true; clearTimeout(timerFecha); return true; } // reaproveita o microfone já aberto (sem novo pedido de permissão)
   if (!navigator.mediaDevices?.getUserMedia) return false;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1);
-    cap = { stream, ac, proc, pedacos: [], sr: ac.sampleRate, vivo: [], gravando: true };
+    cap = { stream, ac, proc, pedacos: [], tempos: [], sr: ac.sampleRate, vivo: [], gravando: true };
     proc.onaudioprocess = ev => {
       if (!cap || !cap.gravando) return; // só grava enquanto o JARVIS escuta (nunca a própria voz dele)
-      const d = ev.inputBuffer.getChannelData(0), c = new Float32Array(d); cap.pedacos.push(c);
-      if (cap.pedacos.length * 4096 > cap.sr * 60) cap.pedacos.shift(); // guarda no máximo 60 s
+      const d = ev.inputBuffer.getChannelData(0), c = new Float32Array(d); cap.pedacos.push(c); cap.tempos.push(performance.now());
+      if (cap.pedacos.length * 4096 > cap.sr * 60) { cap.pedacos.shift(); cap.tempos.shift(); } // guarda no máximo 60 s
       const dec = Math.max(1, Math.round(cap.sr / 16000)), x = new Float32Array(Math.floor(c.length / dec)); // entonação ao vivo (para o fim de fala)
       for (let i = 0; i < x.length; i++) x[i] = c[i * dec];
       let e = 0; for (const v of x) e += v * v;
@@ -181,6 +185,24 @@ export async function iniciarCaptura() {
     if (ac.state === "suspended") await ac.resume().catch(() => {});
     return true;
   } catch { cap = null; return false; }
+}
+export const capturando = () => !!cap?.gravando;
+/** Pedaço do áudio entre dois instantes (performance.now, ms): para saber QUEM disse cada trecho reconhecido. */
+export function trecho(desde, ate) {
+  if (!cap) return null;
+  const dur = 4096 / cap.sr * 1000, sel = [];
+  cap.pedacos.forEach((p, i) => { const fim = cap.tempos[i]; if (fim >= desde && fim - dur <= ate + 150) sel.push(p); });
+  if (!sel.length) return null;
+  const pcm = new Float32Array(sel.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of sel) { pcm.set(p, o); o += p.length; }
+  return { pcm, sr: cap.sr };
+}
+/** Quem disse este trecho? Mais tolerante que a fala inteira (trecho curto dá nota menor). */
+export async function quemFalou(grav) {
+  const pf = perfil(); if (!pf?.centro || !grav) return { quem: "incerto" };
+  const p = await prepararFala(grav);
+  if (p.mudo || p.durVoz < 0.8) return { quem: "incerto", motivo: "trecho curto" };
+  const s = cos(await impressao(p.voz), pf.centro), lim = (pf.limiar || LIMIAR_ANDRE) - 0.08;
+  return { quem: s >= lim ? "andre" : s < 0.25 ? "outro" : "incerto", score: +s.toFixed(3) };
 }
 /** Ao vivo: o fim do que ele falou está descendo (conclusão) ou subindo (pergunta)? */
 export function finalAoVivo() {
@@ -196,7 +218,7 @@ let timerFecha = null;
 export function fecharCaptura() { clearTimeout(timerFecha); if (!cap) return; const c = cap; cap = null; try { c.proc.disconnect(); c.stream.getTracks().forEach(t => t.stop()); c.ac.close(); } catch { /* */ } }
 export function pararCaptura(fechar = false) {
   if (!cap) return null;
-  const c = { pedacos: cap.pedacos, sr: cap.sr }; cap.pedacos = []; cap.vivo = []; cap.gravando = false;
+  const c = { pedacos: cap.pedacos, sr: cap.sr }; cap.pedacos = []; cap.tempos = []; cap.vivo = []; cap.gravando = false;
   clearTimeout(timerFecha); if (fechar) fecharCaptura(); else timerFecha = setTimeout(fecharCaptura, 90000);
   const tot = c.pedacos.reduce((s, p) => s + p.length, 0), pcm = new Float32Array(tot); let o = 0;
   for (const p of c.pedacos) { pcm.set(p, o); o += p.length; }
@@ -242,7 +264,7 @@ export const FRASES_CADASTRO = [
 ];
 /** Grava uma frase por toque (ms de duração). Devolve { pcm, sr }. */
 export async function gravarFrase(ms = 5500, aoNivel) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
   const ac = new (window.AudioContext || window.webkitAudioContext)();
   const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), ped = [];
   proc.onaudioprocess = ev => { const d = new Float32Array(ev.inputBuffer.getChannelData(0)); ped.push(d); let s = 0; for (const v of d) s += v * v; aoNivel?.(Math.min(1, Math.sqrt(s / d.length) * 6)); };

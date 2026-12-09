@@ -1685,7 +1685,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j88";
+const VER_J = "j89";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1889,7 +1889,10 @@ let escutaAuto = false, ultimaEnviada = { t: "", em: 0 }; // microfone reaberto 
 // Pergunta que o aparelho já fechou com "?" e não ficou pendurada vai em 2,3 s; frase fechada com ponto, 3,2 s;
 // o resto continua com a calma de 4,2 s, e frase pendurada ("e também…") espera 7 s.
 const PAUSA_PERGUNTA = 2300, PAUSA_FRASE = 3200;
-let recFimPor = "", medida = null, falaPrep = null, tomFala = "", visitante = null; // qual regra encerrou a fala; tempo real do fim da fala até a 1ª palavra do JARVIS
+let recFimPor = "", medida = null, falaPrep = null, tomFala = "", visitante = null;
+// Só a voz do André (09/12): cada trecho que o reconhecimento fecha é conferido com a impressão de voz dele.
+// Conversa paralela, TV ou outra pessoa no meio da frase: o trecho é tirado da pergunta.
+let trechosVoz = [], teveAndre = false, ultimaVozAndre = 0; // qual regra encerrou a fala; tempo real do fim da fala até a 1ª palavra do JARVIS
 const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, ESPERA_AUTO = 8000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
@@ -1931,8 +1934,24 @@ function fimOuvir() {
     legenda("Peguei só “" + tudo + "”. Toque no microfone e complete, André."); setTimeout(() => legenda(""), 6000);
     estado("pronto"); retomarSentinela(); return;
   }
+  if (tudo && !recEnviado && trechosVoz.length) { recEnviado = true; filtrarOutrasVozes(tudo); return; }
   if (tudo && !recEnviado) { recEnviado = true; medida = { fim: recUltimaFala || Date.now(), por: recFimPor || "toque", palavras: tudo.split(/\s+/).length }; recFimPor = ""; enviar(tudo, { voz: true }); }
   else if (estadoAtual === "ouvindo") { $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); }
+}
+/** Tira da pergunta os trechos ditos por outra voz (com o André falando também). Só outra voz: segue o fluxo do intruso. */
+async function filtrarOutrasVozes(tudo) {
+  const trs = trechosVoz; trechosVoz = [];
+  await comPrazo(Promise.all(trs.map(t => t.p)), 1500);
+  const outros = trs.filter(t => t.quem === "outro" && t.txt), andre = trs.some(t => t.quem === "andre");
+  let txt = tudo;
+  if (andre && outros.length) {
+    for (const t of outros) { const re = new RegExp(t.txt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "i"); txt = txt.replace(re, " "); }
+    txt = txt.replace(/\s+/g, " ").trim();
+    registrarSituacao("outra_voz_ignorada", { trechos: outros.length, ficou: txt.slice(0, 200), notas: outros.map(t => t.score) });
+  }
+  if (!txt) { $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); return; }
+  medida = { fim: recUltimaFala || Date.now(), por: recFimPor || "toque", palavras: txt.split(/\s+/).length }; recFimPor = "";
+  enviar(txt, { voz: true, andreOuvido: andre });
 }
 function ouvir(op = {}) {
   if (!Rec) return responder("Este navegador não tem reconhecimento de voz. Use o Safari ou o Chrome, ou digite a pergunta.");
@@ -1943,6 +1962,7 @@ function ouvir(op = {}) {
   pausarSentinela(); sessaoAudio("play-and-record");
   if (!op.auto) escutaAuto = false;
   recTxt = ""; recInter = ""; recEnviado = false; recSegurando = !!op.segurar; recFimPor = ""; recUltimaFala = 0;
+  trechosVoz = []; teveAndre = false; ultimaVozAndre = 0;
   recBase = (op.inicio || "").trim(); recTxt = recBase; recParado = false; recReinicios = 0; recInicio = Date.now();
   if (recBase) $("texto").value = recBase;
   iniciarRec();
@@ -1972,12 +1992,28 @@ function semDobra(t) {
       if (chaveFala(p.slice(i, i + n)) === chaveFala(p.slice(i + n, i + 2 * n))) return semDobra(p.slice(0, i + n).concat(p.slice(i + 2 * n)).join(" "));
   return t;
 }
+function conferirTrecho(r0, i, r) {
+  if (!vozid.cadastrada() || !vozid.capturando()) return;
+  const mapa = r0.__trechos ||= new Map(); let tr = mapa.get(i);
+  if (!tr) { tr = { t0: performance.now() }; mapa.set(i, tr); }
+  if (!r.isFinal || tr.txt != null) return;
+  tr.txt = String(r[0].transcript || "").trim(); tr.t1 = performance.now();
+  if (tr.txt.split(/\s+/).length < 2) return;
+  const g = vozid.trecho(tr.t0 - 1500, tr.t1);
+  tr.p = vozid.quemFalou(g).then(v => {
+    tr.quem = v.quem; tr.score = v.score;
+    if (v.quem === "andre") { teveAndre = true; ultimaVozAndre = performance.now(); }
+    else if (v.quem === "outro" && teveAndre && ouvindo && performance.now() - ultimaVozAndre > 2500) { recFimPor = "outra_voz"; pararOuvir(); } // ele já falou e agora só tem outra voz: encerra a escuta
+    return v;
+  }).catch(() => null);
+  trechosVoz.push(tr);
+}
 function iniciarRec() {
-  rec = recUnico = recUnico || new Rec(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+  rec = recUnico = recUnico || new Rec(); rec.__trechos = new Map(); rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
   rec.onstart = () => { if (!ouvindo) { ouvindo = true; estado("ouvindo"); ligarMedidor(); } armarSilencio(); };
   rec.onresult = e => {
     let fin = "", inter = "";
-    for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + " "; else inter += r[0].transcript + " "; }
+    for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + " "; else inter += r[0].transcript + " "; conferirTrecho(rec, i, r); }
     recTxt = juntarFala(recBase, fin); recInter = inter.trim();
     if (recInter && sem(recTxt).endsWith(sem(recInter))) recInter = "";
     const tudo = juntarFala(recTxt, recInter);
@@ -2194,6 +2230,7 @@ async function enviar(txt, op = {}) {
     if (prep?.tom) { tomFala = prep.tom; if (medida) medida.tom = prep.tom; }
     if (!seg.emCoacao() && vozid.cadastrada()) verifP = prepP.then(p => p && vozid.verificar(p)).then(v => { if (v) anotarVoz(v, txt); return v; }).catch(() => null);
   }
+  if (op.andreOuvido && verifP) verifP = verifP.then(v => v && v.quem === "outro" ? { ...v, quem: "incerto", motivo: "voz do André ouvida nos trechos" } : v);
   if (visitante && Date.now() - visitante.em > 10 * 60000) visitante = null;
   if (visitante && !seg.emCoacao()) { // alguém que não é o André está falando: só segue com a biometria dele
     const v = verifP ? await comPrazo(verifP, 3500) : null;
