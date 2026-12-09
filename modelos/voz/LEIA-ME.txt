@@ -1,0 +1,5 @@
+Modelo de reconhecimento de quem está falando usado pelo JARVIS (js/jarvis-vozid.js).
+WeSpeaker ResNet34 treinado no VoxCeleb — https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34
+Projeto WeSpeaker (https://github.com/wenet-e2e/wespeaker), licença Apache-2.0.
+SHA-256: 9fea6516d7ad6bf0a76c7689f5a49b65d330fad6dde96c91bb4435ffbfe056a1
+O modelo roda no aparelho; nenhuma gravação de voz sai dele. A impressão de voz do André fica só no aparelho (localStorage).

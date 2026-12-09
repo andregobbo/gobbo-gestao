@@ -10,6 +10,7 @@ import * as voz from "./jarvis-voz.js";
 import * as trilha from "./jarvis-trilha.js";
 import * as spotify from "./jarvis-spotify.js";
 import * as yt from "./jarvis-youtube.js";
+import * as vozid from "./jarvis-vozid.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -1221,7 +1222,7 @@ async function cerebro(txt, extra = {}) {
   if (db.getModo() === "demo") return "André, na demonstração eu não consulto o cérebro. Com o login real eu pesquiso e respondo qualquer pedido.";
   try {
     const cli = await db.supabase();
-    const corpo = { anexos: extra.anexos || [], pergunta: (sextou() ? "[SEXTOU] " : "") + (agenteAtivo ? `[AGENTE:${agenteAtivo.id}] ` : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
+    const corpo = { anexos: extra.anexos || [], pergunta: (tomFala ? "[TOM:" + tomFala.slice(0, 180) + "] " : "") + (sextou() ? "[SEXTOU] " : "") + (agenteAtivo ? `[AGENTE:${agenteAtivo.id}] ` : "") + (extra.cerebro ? "[CEREBRO] " : "") + txt, historico: hist.slice(-10), contexto: contextoGestao(),
       profundo: /(pense bem|analise a fundo|analise com calma|aprofund|detalhad|em profundidade|com calma|estrategi)/.test(sem(txt)),
       agora: new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) };
     // 1º: Claude do Mac (assinatura). Mac dormindo: a pergunta fica guardada com ele e a resposta chega como aviso
@@ -1472,6 +1473,11 @@ function interpretar(txt) {
   if (RE_CORRECAO.test(t)) { perguntaDoCerebro = false; return guardarCorrecao(txt); } // "gostaria que você tivesse respondido assim…"
   if (RE_ESTILO.test(t)) { perguntaDoCerebro = false; return guardarEstilo(txt); } // "gostei dessa, guarda o estilo"
   { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; spotifyFundoAte = 0; return sp; } } // ele assumiu o controle da música // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
+  if (/(apag|desativ|exclu|remov|esquec)[a-z]* (o )?(reconhecimento d[ae] |cadastro d[ae] )?(minha |a )?voz/.test(t)) { perguntaDoCerebro = false;
+    return trava.confirmarForcado("apagar o cadastro da sua voz").then(ok => { if (!ok) return "Sem o " + trava.nomeBio() + " eu não apago, André."; vozid.apagar(); registrarAcesso("voz_apagada", "").catch(() => {}); return "Feito, André. Apaguei sua impressão de voz deste aparelho. Quando quiser, é só dizer: cadastrar minha voz."; }); }
+  if (/(cadastr|grav|registr|trein|ensin|aprend)[a-z]* (a |minha |sua )?voz|(re)?cadastr[a-z]* (de )?voz/.test(t)) { perguntaDoCerebro = false; return cadastroVoz(); }
+  if (/(voce )?(reconhece|conhece|sabe) (a )?minha voz/.test(t)) { perguntaDoCerebro = false; const p = vozid.perfil();
+    return p ? `Reconheço sim, André! Cadastrada em ${C.dataBR(String(p.em).slice(0, 10))}, e a cada conversa eu reconheço melhor. Se outra pessoa falar comigo, eu pergunto quem é e te aviso.` : "Ainda não, André. Diga: Jarvis, cadastrar minha voz. Leva um minutinho."; }
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
   if (RE_DECIDIR.test(t)) return decidirPorVoz(t);
   if (RE_LISTAR_PROPOSTAS.test(t)) return listarPropostas();
@@ -1679,7 +1685,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j87";
+const VER_J = "j88";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1722,7 +1728,7 @@ let perguntaInterrompida = "";
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && ouvindo && rec) { // telefone tocou no meio da pergunta: guarda o que ouviu e NÃO envia pela metade
     perguntaInterrompida = juntarFala(recTxt, recInter);
-    recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("bMic").classList.remove("segurando");
+    recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); vozid.pararCaptura(true); $("bMic").classList.remove("segurando");
     $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto");
     registrarSituacao("interrompido_ouvindo", { ouvido: perguntaInterrompida.slice(0, 300) });
     return;
@@ -1785,7 +1791,7 @@ function marcarFala(tipo) {
   filaSit = filaSit.then(async () => {
     const nota = D().notas_internas?.find(x => x.chave === "jarvis_latencias");
     let l = []; try { l = JSON.parse(nota?.texto || "[]"); } catch { /* */ }
-    l.push({ em: new Date().toISOString().slice(0, 16), ack: m.ack ?? null, resp: ms, fim: m.por, pal: m.palavras, ap: trava.aparelho(), v: VER_J });
+    l.push({ em: new Date().toISOString().slice(0, 16), ack: m.ack ?? null, resp: ms, fim: m.por, tom: m.tom || undefined, pal: m.palavras, ap: trava.aparelho(), v: VER_J });
     await db.salvarMuitos("notas_internas", [{ chave: "jarvis_latencias", texto: JSON.stringify(l.slice(-300)), atualizado_em: new Date().toISOString() }], "chave");
   }).catch(() => {});
 }
@@ -1883,7 +1889,7 @@ let escutaAuto = false, ultimaEnviada = { t: "", em: 0 }; // microfone reaberto 
 // Pergunta que o aparelho já fechou com "?" e não ficou pendurada vai em 2,3 s; frase fechada com ponto, 3,2 s;
 // o resto continua com a calma de 4,2 s, e frase pendurada ("e também…") espera 7 s.
 const PAUSA_PERGUNTA = 2300, PAUSA_FRASE = 3200;
-let recFimPor = "", medida = null; // qual regra encerrou a fala; tempo real do fim da fala até a 1ª palavra do JARVIS
+let recFimPor = "", medida = null, falaPrep = null, tomFala = "", visitante = null; // qual regra encerrou a fala; tempo real do fim da fala até a 1ª palavra do JARVIS
 const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, ESPERA_AUTO = 8000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
@@ -1891,8 +1897,9 @@ function armarSilencio() {
   if (recSegurando) return;
   const tudo = juntarFala(recTxt, recInter);
   const n = tudo ? tudo.split(/\s+/).length : 0, pend = tudo && FIM_PENDURADO.test(sem(tudo).replace(/[?!.,]+$/, ""));
-  const tipo = !tudo ? "sem_fala" : pend ? "pendurado" : (/\?\s*$/.test(tudo) && n >= 3) ? "pergunta" : (/[.!]\s*$/.test(tudo) && n >= 4) ? "frase" : "pausa";
-  const espera = { sem_fala: escutaAuto ? ESPERA_AUTO : ESPERA_INICIO, pendurado: PAUSA_PENSANDO, pergunta: PAUSA_PERGUNTA, frase: PAUSA_FRASE, pausa: PAUSA_FIM }[tipo];
+  let tipo = !tudo ? "sem_fala" : pend ? "pendurado" : (/\?\s*$/.test(tudo) && n >= 3) ? "pergunta" : (/[.!]\s*$/.test(tudo) && n >= 4) ? "frase" : "pausa";
+  if (tipo === "pausa" && n >= 3) { const f = vozid.finalAoVivo(); if (f === "descendo") tipo = "pausa_desce"; else if (f === "subindo") tipo = "pausa_sobe"; } // a entonação decide: voz caindo = concluiu; subindo = perguntou
+  const espera = { sem_fala: escutaAuto ? ESPERA_AUTO : ESPERA_INICIO, pendurado: PAUSA_PENSANDO, pergunta: PAUSA_PERGUNTA, frase: PAUSA_FRASE, pausa: PAUSA_FIM, pausa_desce: PAUSA_FRASE, pausa_sobe: PAUSA_PERGUNTA }[tipo];
   recSilencio = setTimeout(() => { recFimPor = tipo; pararOuvir(); }, espera);
 }
 function pararOuvir() {
@@ -1906,6 +1913,12 @@ const RE_FRAGMENTO = /^\s*(e|ok|okay|top|ta|tah|hum|hmm|ah|eh|e ai|entao|tipo|as
 function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
   const tudo = juntarFala(recTxt, recInter);
+  const grav = vozid.pararCaptura(ehIOS); falaPrep = null; // no iPhone o microfone fecha logo (não atrapalha a voz do JARVIS)
+  if (grav && tudo && !recEnviado) falaPrep = vozid.prepararFala(grav, tudo.split(/\s+/).length).then(p => {
+    if (p.mudo) { vozid.marcarCaptura("falhou"); registrarSituacao("captura_de_voz_muda", { aparelho: trava.aparelho() }); } // o aparelho não deixa captar junto com o reconhecimento
+    else vozid.marcarCaptura("ok");
+    return p;
+  }).catch(() => null);
   const auto = escutaAuto; escutaAuto = false;
   if (tudo && !recEnviado && ultimaEnviada.t && Date.now() - ultimaEnviada.em < (auto ? 120000 : 20000)) { // o iPhone devolveu a pergunta anterior
     const a = palavras(ultimaEnviada.t), b = palavras(tudo), comum = b.filter(w => a.includes(w)).length;
@@ -1933,6 +1946,7 @@ function ouvir(op = {}) {
   recBase = (op.inicio || "").trim(); recTxt = recBase; recParado = false; recReinicios = 0; recInicio = Date.now();
   if (recBase) $("texto").value = recBase;
   iniciarRec();
+  if (vozid.capturaPermitida()) vozid.iniciarCaptura().catch(() => {}); // voz e entonação (09/12): capta junto, só enquanto escuta
 }
 // Um "ouvido" só para a sessão inteira (08/12): criar um reconhecimento novo a cada toque (e a cada pausa da fala) fazia
 // o iPhone pedir a permissão do microfone de novo. Reaproveitando o mesmo, ele pede no máximo uma vez por abertura do app.
@@ -1970,7 +1984,8 @@ function iniciarRec() {
     $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
     recUltimaFala = Date.now(); planeta.pulso(.3); armarSilencio();
   };
-  rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; if (escutaAuto) { escutaAuto = false; estado("pronto"); retomarSentinela(); return; } responder("Preciso de permissão do microfone para ouvir você."); } }; // escuta automática bloqueada: fica quieto
+  rec.onerror = e => { if (e.error === "audio-capture" && vozid.capturaPermitida()) { vozid.marcarCaptura("falhou"); vozid.fecharCaptura(); registrarSituacao("captura_de_voz_conflito", { aparelho: trava.aparelho() }); return; } // o reconhecimento brigou com a captação: desliga a captação neste aparelho e religa a escuta
+    if (e.error === "not-allowed") { recParado = true; if (escutaAuto) { escutaAuto = false; estado("pronto"); retomarSentinela(); return; } responder("Preciso de permissão do microfone para ouvir você."); } }; // escuta automática bloqueada: fica quieto
   rec.onend = () => {
     // o aparelho encerrou sozinho, mas o André ainda não terminou (a pausa de fim não passou): continua ouvindo
     if (!recParado && ouvindo && !recEnviado && Date.now() - recInicio < FALA_MAX && recReinicios < 120) {
@@ -2001,7 +2016,7 @@ async function ligarCanalAparelhos() {
       if (!payload || payload.id === ID_APARELHO) return;
       outroEmUsoAte = Date.now() + 120000;
       pausarSentinela();
-      if (ouvindo && rec) { recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); }
+      if (ouvindo && rec) { recParado = true; recEnviado = true; try { rec.abort(); } catch { /* */ } ouvindo = false; desligarMedidor(); vozid.pararCaptura(true); $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); }
     }).subscribe();
 }
 function avisarEmUso() {
@@ -2077,6 +2092,83 @@ async function emTomDeConversa(txt, r) {
   ]);
   return r2 || r;
 }
+// ---------------- reconhecimento de voz (09/12): intruso, cadastro e registro ----------------
+const comPrazo = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]).catch(() => null);
+const RE_PEDIDO_SENSIVEL = /\b(aprov|autoriz|execut|pode fazer|pode seguir|manda ver|pag[aeo]|lanc|apag|exclu|remov|envi|transfer|libera|desbloque|senha|codigo)|^(sim|ok|pode|manda|faz)\b/;
+function anotarVoz(v, txt) {
+  if (db.getModo() !== "supabase" || !v || v.quem === "sem_cadastro") return;
+  filaSit = filaSit.then(async () => {
+    const nota = D().notas_internas?.find(x => x.chave === "jarvis_voz_scores");
+    let l = []; try { l = JSON.parse(nota?.texto || "[]"); } catch { /* */ }
+    l.push({ em: new Date().toISOString().slice(0, 16), s: v.score ?? null, q: v.quem, m: v.motivo || undefined, pal: txt.split(/\s+/).length, ap: trava.aparelho() });
+    await db.salvarMuitos("notas_internas", [{ chave: "jarvis_voz_scores", texto: JSON.stringify(l.slice(-300)), atualizado_em: new Date().toISOString() }], "chave");
+  }).catch(() => {});
+}
+async function avisarAndre(texto) {
+  if (db.getModo() !== "supabase") return;
+  try { const cli = await db.supabase(); await cli.from("jarvis_avisos").insert({ origem: "jarvis", titulo: "JARVIS · voz não reconhecida", texto: texto.slice(0, 1800), urgente: true }); } catch { /* */ }
+}
+function desafiarVoz(txt, v) {
+  const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  visitante = { em: Date.now(), primeira: txt, score: v?.score };
+  encerrarDepois = false; perguntaDoCerebro = false; aguardandoMais = false;
+  registrarAcesso("voz_desconhecida", `semelhança ${v?.score} · disse: ${txt}`).catch(() => {});
+  avisarAndre(`Às ${hora}, uma voz que não é a sua falou com o JARVIS (${trava.aparelho()}): "${txt.slice(0, 200)}". Eu perguntei quem é e não mostrei nada.`);
+  escutarDepois = porVoz && !!Rec; if (escutarDepois) escutaAuto = true;
+  responder("Não reconheci sua voz. Com quem eu falo, e por que está usando a plataforma do André?", txt);
+}
+async function tratarVisitante(txt) {
+  avisarAndre(`A pessoa respondeu ao JARVIS: "${txt.slice(0, 300)}"`);
+  registrarAcesso("voz_desconhecida_resposta", txt).catch(() => {});
+  responder("Obrigado. Vou avisar o André. Pra continuar, preciso que ele confirme pelo " + trava.nomeBio() + ".", txt);
+  await new Promise(r => setTimeout(r, 2500));
+  if (await trava.confirmarForcado("liberar o JARVIS (voz não reconhecida)")) {
+    registrarAcesso("voz_liberada_biometria", "biometria do André confirmada").catch(() => {});
+    registrarSituacao("andre_voz_nao_reconhecida", { score: visitante?.score, fala: String(visitante?.primeira || "").slice(0, 200) });
+    visitante = null;
+    responder("Confirmado, André! Eu não tinha reconhecido sua voz agora há pouco (barulho, rouquidão ou outro microfone). Pode repetir o pedido que eu sigo.");
+  } else if (!trava.emIntruso()) responder("Sem a confirmação do André eu não sigo. Ele já foi avisado.");
+}
+async function cadastroVoz() {
+  if (!(await trava.confirmarForcado("cadastrar a sua voz"))) return "Sem o " + trava.nomeBio() + " eu não cadastro voz nenhuma, André.";
+  setTimeout(abrirCadastroVoz, 400);
+  return "Bora, André! Vou te mostrar 6 frases. Num lugar sem barulho, toque em gravar e leia cada uma no seu jeito normal de falar.";
+}
+function abrirCadastroVoz() {
+  vozid.preparar().catch(() => {});
+  const el = document.createElement("div");
+  el.id = "cadastroVoz";
+  el.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(2,10,22,.96);color:#d8f3ff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center;font:16px system-ui";
+  el.innerHTML = `<small style="letter-spacing:.2em;opacity:.7">CADASTRO DA SUA VOZ</small><div id="cvPasso" style="opacity:.75"></div>
+    <div id="cvFrase" style="font-size:1.35em;line-height:1.4;max-width:560px"></div>
+    <div style="width:240px;height:8px;border-radius:4px;background:#0d2a40;overflow:hidden"><div id="cvNivel" style="height:100%;width:0;background:#4fd1ff;transition:width .08s"></div></div>
+    <button id="cvGravar" type="button" style="font-size:1.1em;padding:14px 26px;border-radius:30px;border:1px solid #4fd1ff;background:#06324d;color:#fff">🎙 Gravar</button>
+    <button id="cvCancelar" type="button" style="background:none;border:none;color:#8fb3c7;text-decoration:underline">cancelar</button>`;
+  document.body.appendChild(el);
+  const gravs = []; let i = 0;
+  const q = id => el.querySelector("#" + id);
+  const mostrar = () => { q("cvPasso").textContent = `Frase ${i + 1} de ${vozid.FRASES_CADASTRO.length}`; q("cvFrase").textContent = "“" + vozid.FRASES_CADASTRO[i] + "”"; q("cvGravar").textContent = "🎙 Gravar frase " + (i + 1); q("cvGravar").disabled = false; };
+  q("cvCancelar").onclick = () => el.remove();
+  q("cvGravar").onclick = async () => {
+    calar(); pausarSentinela(); q("cvGravar").disabled = true; q("cvGravar").textContent = "Ouvindo… leia a frase";
+    try { gravs.push(await vozid.gravarFrase(5500, n => { q("cvNivel").style.width = Math.round(n * 100) + "%"; })); }
+    catch { q("cvFrase").textContent = "Não consegui usar o microfone. Libere o microfone para o JARVIS e tente de novo."; q("cvGravar").disabled = false; return; }
+    q("cvNivel").style.width = "0";
+    if (++i < vozid.FRASES_CADASTRO.length) return mostrar();
+    q("cvPasso").textContent = ""; q("cvFrase").textContent = "Criando a sua impressão de voz…"; q("cvGravar").style.display = "none";
+    let r; try { r = await vozid.cadastrar(gravs); } catch (e) { r = { ok: false, motivo: String(e.message || e) }; }
+    if (r.ok) {
+      registrarAcesso("voz_cadastrada", "semelhança entre as frases: " + r.intra.join(", ")).catch(() => {});
+      q("cvFrase").textContent = "Pronto! Agora eu reconheço a sua voz.";
+      setTimeout(() => { el.remove(); responder("Pronto, André! Sua voz tá cadastrada. A cada conversa eu reconheço melhor, e se outra pessoa falar comigo, eu pergunto quem é e te aviso."); }, 1800);
+    } else {
+      q("cvFrase").textContent = "Não deu certo: " + r.motivo + ". Vamos de novo, num lugar mais silencioso?";
+      gravs.length = 0; i = 0; q("cvGravar").style.display = ""; setTimeout(mostrar, 2600);
+    }
+  };
+  mostrar();
+}
+
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim();
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
@@ -2094,6 +2186,23 @@ async function enviar(txt, op = {}) {
   // 2º: Face ID/Touch ID — dentro de uma conversa em andamento não pede de novo; parado 3 min, confere
   conversaNova = !trava.verificadoAgora();
   if (!(await trava.confirmarPedido(txt))) { if (!trava.emIntruso()) msg("Pedido cancelado: identidade não confirmada.", "j"); return; }
+  // 3º: voz (09/12) — é o André falando? E com que tom? (a voz nunca sai do aparelho)
+  const prepP = porVoz ? falaPrep : null; falaPrep = null; tomFala = "";
+  let verifP = null;
+  if (prepP) {
+    const prep = await comPrazo(prepP, 700);
+    if (prep?.tom) { tomFala = prep.tom; if (medida) medida.tom = prep.tom; }
+    if (!seg.emCoacao() && vozid.cadastrada()) verifP = prepP.then(p => p && vozid.verificar(p)).then(v => { if (v) anotarVoz(v, txt); return v; }).catch(() => null);
+  }
+  if (visitante && Date.now() - visitante.em > 10 * 60000) visitante = null;
+  if (visitante && !seg.emCoacao()) { // alguém que não é o André está falando: só segue com a biometria dele
+    const v = verifP ? await comPrazo(verifP, 3500) : null;
+    if (v?.quem === "andre") { visitante = null; registrarAcesso("voz_reconhecida_de_novo", "o André voltou a falar").catch(() => {}); }
+    else return tratarVisitante(txt);
+  } else if (verifP && RE_PEDIDO_SENSIVEL.test(sem(txt))) { // aprovar, pagar, executar…: confere a voz ANTES
+    const v = await comPrazo(verifP, 3000);
+    if (v?.quem === "outro") return desafiarVoz(txt, v);
+  }
   perguntasHoje++;
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
@@ -2102,7 +2211,9 @@ async function enviar(txt, op = {}) {
   const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Tô quase terminando, André.", "Finalizando aqui, só um instante.", "Já tô montando a resposta, André."])); }, 24000);
   respostaDoCerebro = false;
   Promise.resolve().then(() => interpretar(txt)).then(r => emTomDeConversa(txt, r))
-    .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
+    .then(async r => {
+      if (verifP && !visitante) { const v = await comPrazo(verifP, 2500); if (v?.quem === "outro") { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); calar(); return desafiarVoz(txt, v); } } // voz desconhecida: a resposta não aparece
+      clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
       if (saudouAgora && r && !conv.saudou && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
       if (r && typeof r === "string") { if (conv.saudou) r = semSaudacao(r); else if (RE_SAUDA_INICIO.test(r)) conv.saudou = true; } // saudação só uma vez por conversa (08/12)
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
@@ -2264,7 +2375,9 @@ async function iniciar() {
     else return telaAviso("Não consegui carregar os dados (" + esc(e.message) + "). <a href=''>Tentar de novo</a>");
   }
   spotify.iniciar({ db, pedir: pedirChave });
-  setTimeout(() => yt.preparar().catch(() => {}), 1500); // player oficial do YouTube pronto para o bom dia
+  setTimeout(() => yt.preparar().catch(() => {}), 1500);
+  if (vozid.cadastrada()) setTimeout(() => vozid.preparar().catch(() => {}), 4000); // modelo de voz pronto antes da 1ª fala
+  if (db.getModo() === "demo") window.__testeVoz = (grav, txt) => { falaPrep = vozid.prepararFala(grav, txt.split(/\s+/).length); return enviar(txt, { voz: true }); }; // só na demonstração: simula uma fala gravada // player oficial do YouTube pronto para o bom dia
   ["touchend", "click"].forEach(ev => document.addEventListener(ev, yt.destravar, { passive: true })); // 1º toque libera o som no iPhone
   spotify.tratarRetorno().then(r => { if (r) setTimeout(() => responder(r), 900); }).catch(() => {});
   seg.iniciar({ db, D, aparelho: trava.aparelho,

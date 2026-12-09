@@ -864,6 +864,9 @@ def responder(p, status, resposta):
 
 def tratar(p):
     t0 = time.time()
+    m_tom = re.match(r"^\[TOM:([^\]]{1,200})\] ", str(p.get("pergunta", "")))
+    if m_tom:  # entonação medida pelo app na voz do André (09/12)
+        p["pergunta"] = p["pergunta"][m_tom.end():]; p["_tom"] = m_tom.group(1)
     if str(p.get("pergunta", "")).startswith("[SEXTOU] "):  # modo sextou (sexta-feira ou pedido do André)
         p["pergunta"] = p["pergunta"][9:]; p["_sextou"] = True
     m_ag = re.match(r"^\[AGENTE:([a-z0-9_-]{1,30})\] ", str(p.get("pergunta", "")))
@@ -905,6 +908,8 @@ def tratar(p):
         if sid != cid and sest.get("iniciada") and not est.get("iniciada"):  # conversa nova dentro do diálogo do dia
             texto = (f"— NOVA CONVERSA NO JARVIS · {datetime.datetime.now().strftime('%H:%M')} "
                      "(assunto novo: o que veio antes hoje é só contexto; responda a esta pergunta) —\n\n") + texto
+        if p.get("_tom"):
+            texto += f"\n\n(Entonação da voz do André nesta fala, medida pelo app: {p['_tom']}. Use para sentir o tom — se está concluindo, perguntando, animado, cansado ou com pressa — e ajuste o jeito de responder; nunca comente a medição.)"
         pasta_anexos, txt_anexos = preparar_anexos(p)
         texto += txt_anexos
         if p.get("_sextou"):

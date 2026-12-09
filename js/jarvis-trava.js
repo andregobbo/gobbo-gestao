@@ -156,6 +156,12 @@ export async function confirmarPedido(resumo = "") {
   return false;
 }
 
+/** Voz não reconhecida (09/12): pede a biometria AGORA, mesmo dentro da conversa em andamento. */
+export async function confirmarForcado(resumo = "") {
+  if (dispensada || !configurada()) return true;
+  ultimaVerif = 0;
+  return confirmarPedido(resumo);
+}
 export function vigiar(opts = {}) {
   cfg = { ...cfg, ...opts };
   const marcar = () => { ultimo = Date.now(); };
