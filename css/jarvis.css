@@ -413,3 +413,18 @@ html:not(.conversando) .conversa-card { display: none; }
   /* sem conversa aberta, o globo ocupa o espaço da caixa (tela livre) */
   html:not(.conversando) body[data-aba="conversa"] .dir { flex: 0 0 auto; }
 }
+
+/* caixa de conversa estilo WhatsApp (09/12): balões com rabinho, hora e certinhos ✓ / ✓✓ / ✓✓ azul */
+#conversa { gap: 6px; padding-top: 32px; }
+#conversa .msg.u, #conversa .msg.j { position: relative; border-radius: 12px; padding: 7px 10px 18px; min-width: 92px; max-width: 84%; box-shadow: 0 1px 1px rgba(0, 0, 0, .35); line-height: 1.38; }
+#conversa .msg.u { background: #0c5249; border: 0; border-top-right-radius: 3px; color: #f1fffb; }
+#conversa .msg.j { background: #11222e; border: 1px solid rgba(0, 229, 255, .16); border-top-left-radius: 3px; padding-right: 34px; }
+#conversa .msg.u::after { content: ""; position: absolute; top: 0; right: -7px; border-width: 0 0 9px 8px; border-style: solid; border-color: transparent transparent transparent #0c5249; }
+#conversa .msg.j::after { content: ""; position: absolute; top: -1px; left: -8px; border-width: 0 8px 9px 0; border-style: solid; border-color: transparent #11222e transparent transparent; }
+#conversa .msg.voz { border-style: solid; }
+#conversa .msg .pe { position: absolute; right: 8px; bottom: 3px; display: flex; align-items: center; gap: 3px; font: 10px/1 var(--mono, monospace); color: rgba(255, 255, 255, .55); white-space: nowrap; }
+#conversa .msg .tk { font-style: normal; font-size: 11px; letter-spacing: -3px; padding-right: 3px; color: rgba(255, 255, 255, .6); }
+#conversa .msg .tk.relogio { letter-spacing: 0; font-size: 9px; padding-right: 0; }
+#conversa .msg .tk.lida { color: #53bdeb; }
+#conversa .msg.u.pendente { opacity: .85; }
+#conversa .msg.ao-vivo { border-radius: 12px; }

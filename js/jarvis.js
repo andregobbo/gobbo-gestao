@@ -395,11 +395,31 @@ function msg(texto, quem, voz = false) {
   const el = document.createElement("div"); el.className = "msg " + quem + (voz ? " voz" : ""); el.textContent = (voz && quem === "u" ? "🎙 " : "") + texto;
   if (quem === "j" && texto.trim()) { const b = document.createElement("button"); b.type = "button"; b.className = "ouvir-msg"; b.title = "Ouvir esta resposta"; b.textContent = "🔊";
     b.onclick = e => { e.stopPropagation(); ouvirResposta(texto); }; el.appendChild(b); }
+  if (quem === "u" || quem === "j") { // rodapé estilo WhatsApp (09/12): hora + certinhos
+    const pe = document.createElement("span"); pe.className = "pe";
+    pe.innerHTML = `<time>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time><i class="tk"></i>`;
+    el.appendChild(pe); marcarMsg(el, quem === "j" ? "lida" : "relogio");
+  }
   $("conversa").appendChild(el); $("conversa").scrollTop = $("conversa").scrollHeight;
   if (quem === "j" && painelPendente) { desenharPainel(painelPendente); painelPendente = null; }
   conv.msgs.push({ quem, texto, voz: !!voz, em: new Date().toISOString() }); conv.ultima = Date.now();
   clearTimeout(timerSalvar); timerSalvar = setTimeout(() => salvarConversa(), 1500);
+  return el;
 }
+// Certinhos (09/12, como no WhatsApp): 🕓 ainda no aparelho · ✓ enviada (chegou no servidor) · ✓✓ o JARVIS recebeu
+// (o Mac pegou a pergunta) · ✓✓ azul respondida. Sem internet fica no 🕓 até a conexão voltar.
+const TICKS = { relogio: "🕓", enviada: "✓", recebida: "✓✓", lida: "✓✓" };
+const ORDEM_TK = ["relogio", "enviada", "recebida", "lida"];
+const TITULO_TK = { relogio: "aguardando envio", enviada: "enviada", recebida: "o JARVIS recebeu", lida: "respondida" };
+let bolhaAtual = null; // { el, txt, offline }
+function marcarMsg(el, st) {
+  if (!el) return; const atual = el.dataset.st;
+  if (atual && ORDEM_TK.indexOf(st) <= ORDEM_TK.indexOf(atual)) return; // nunca volta para trás
+  el.dataset.st = st; const tk = el.querySelector(".tk"); if (tk) { tk.textContent = TICKS[st]; tk.className = "tk " + st; tk.title = TITULO_TK[st]; }
+}
+const marcarAtual = st => { if (bolhaAtual && !bolhaAtual.offline) marcarMsg(bolhaAtual.el, st); };
+/** Mostra a pergunta na hora em que ele manda (antes só aparecia junto com a resposta). */
+function mostrarPergunta(txt) { bolhaAtual = { el: msg(txt, "u", porVoz), txt, offline: false }; if (navigator.onLine && db.getModo() !== "supabase") marcarMsg(bolhaAtual.el, "enviada"); }
 /** Mostra a fala sendo transcrita ao vivo, antes de enviar. */
 function falaAoVivo(texto) {
   emConversa();
@@ -420,11 +440,13 @@ function botaoClaude(pergunta) {
   $("conversa").appendChild(a); $("conversa").scrollTop = $("conversa").scrollHeight;
 }
 function responder(texto, pergunta) {
-  if (pergunta) msg(pergunta, "u", porVoz);
+  const jaMostrada = pergunta && bolhaAtual && bolhaAtual.txt === pergunta && bolhaAtual.el.isConnected;
+  if (jaMostrada) { if (!bolhaAtual.offline) marcarMsg(bolhaAtual.el, "lida"); bolhaAtual = null; }
+  else if (pergunta) msg(pergunta, "u", porVoz);
   estado("pensando");
   // com o som ligado (🔊) o JARVIS sempre responde falando, mesmo se a pergunta foi pelo ditado do teclado
   const lk = linkClaude; linkClaude = "";
-  setTimeout(() => { msg(texto, "j", porVoz); if (lk) botaoClaude(lk); if (!(porVoz || vozLigada) || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta ? 650 : 250);
+  setTimeout(() => { msg(texto, "j", porVoz); if (lk) botaoClaude(lk); if (!(porVoz || vozLigada) || !falar(texto)) estado("pronto"); if (encerrarDepois) { encerrarDepois = false; fecharAoTerminar(); } }, pergunta && !jaMostrada ? 650 : 250);
 }
 const sem = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -846,6 +868,8 @@ async function bomDiaParceiro() {
 async function saudar() {
   // primeira saudação do dia (em qualquer aparelho): o bom dia completo de parceiro; as seguintes são só cumprimento
   if (await primeiraDoDia()) return bomDiaCompleto();
+  if (jaSaudou()) return `Tô aqui, André. ${AJUDA}`;
+  marcarSaudou();
   return `${saudacao()}, André. ${conversaNova && trava.configurada() ? "Identidade confirmada. Está tudo bem? " : ""}${AJUDA}`;
 }
 const CHAMADOS = ["Fala, André!", "Opa, tô aqui, André.", "Pronto pra ação, André.", "Diz aí, André."];
@@ -893,12 +917,13 @@ async function perguntarPonte(txt, corpo) {
   const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta: corpo.pergunta || txt, conversa: conv.id, anexos: corpo.anexos || [],
     historico: corpo.historico, contexto: corpo.contexto, profundo: corpo.profundo }).select("id").single();
   if (error) return null;
-  ultimaPerguntaId = p.id;
+  ultimaPerguntaId = p.id; marcarAtual("enviada");
   const inicio = Date.now(), ate = inicio + (corpo.anexos?.length ? 720000 : 260000); // arquivo/vídeo leva mais tempo
   while (Date.now() < ate) {
     await new Promise(r => setTimeout(r, 1200));
     const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
-    if (r?.status === "pronta") return r.resposta;
+    if (r?.status === "pensando") marcarAtual("recebida");
+    if (r?.status === "pronta") { marcarAtual("recebida"); return r.resposta; }
     if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
     if (r?.status === "nova" && Date.now() - inicio > 6000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
   }
@@ -928,6 +953,7 @@ const K_FILA_OFF = "jarvis_fila_offline", K_REG_OFF = "jarvis_registro_offline";
 const lerLS = k => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch { return []; } };
 const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v.slice(-100))); } catch { /* */ } };
 function guardarOffline(txt, extra = {}) {
+  if (bolhaAtual) { bolhaAtual.offline = true; bolhaAtual.el.classList.add("pendente"); const tk = bolhaAtual.el.querySelector(".tk"); if (tk) tk.title = "guardada no iPhone: vai quando a internet voltar"; }
   const fila = lerLS(K_FILA_OFF);
   fila.push({ id: crypto.randomUUID(), em: new Date().toISOString(), pergunta: txt, historico: hist.slice(-6), conversa: conv.id, cerebro: !!extra.cerebro });
   gravarLS(K_FILA_OFF, fila);
@@ -962,6 +988,7 @@ async function enviarFilaOffline() {
       const { data: p, error } = await cli.from("jarvis_perguntas").insert({ aparelho: trava.aparelho(), pergunta, conversa: q.conversa, historico: q.historico, contexto: "", profundo: false, anexos: [] }).select("id").single();
       if (error) break; // ainda sem acesso à plataforma: tenta de novo depois
       gravarLS(K_FILA_OFF, lerLS(K_FILA_OFF).filter(x => x.id !== q.id));
+      document.querySelectorAll("#conversa .msg.u.pendente").forEach(el => { if (el.textContent.includes(q.pergunta.slice(0, 40))) { el.classList.remove("pendente"); marcarMsg(el, "enviada"); } });
       if (!viva && !q.cerebro) { // Mac desligado: a reserva responde agora; o Claude recebe o registro depois
         const rs = await reserva({ pergunta: q.pergunta, historico: q.historico }, p.id);
         if (rs) {
@@ -1193,6 +1220,10 @@ async function configurarCerebro() {
 }
 let saudouAgora = false, ackFeito = false;
 // Saudação uma vez só (pedido do André, 08/12): depois do primeiro "boa noite, André", as respostas o chamam só pelo nome.
+// 09/12: a saudação vale para o período (manhã/tarde/noite) inteiro, não por conversa — conversa nova não cumprimenta de novo.
+const chaveSaudou = () => hoje() + "|" + saudacao();
+const jaSaudou = () => localStorage.getItem("jarvis_saudou") === chaveSaudou();
+function marcarSaudou() { localStorage.setItem("jarvis_saudou", chaveSaudou()); }
 const RE_SAUDA_INICIO = /^\s*(?:ol[aá][,!]?\s*)?(?:bom dia|boa tarde|boa noite)\b/i;
 const NOMES_PROPRIOS = /^(Americana|Gobbo|Palmeiras|Gabriela|Lu[ií]sa|Henrico|Lev[ií]ssima|Campinas|S[aã]o|Santa|Nova|Sumar[eé]|JARVIS|Jarvis|Kátia|Katia|Felipe|Nicolas)\b/;
 function semSaudacao(r) {
@@ -1200,7 +1231,7 @@ function semSaudacao(r) {
   if (!m) return r;
   let resto = r.slice(m[0].length);
   if (!resto) return r;
-  if (!NOMES_PROPRIOS.test(resto) && /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]/.test(resto)) resto = resto[0].toLowerCase() + resto.slice(1);
+  if (!NOMES_PROPRIOS.test(resto) && /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]([a-záéíóúâêôãõç]|\s)/.test(resto)) resto = resto[0].toLowerCase() + resto.slice(1);
   return "André, " + resto;
 }
 // Frases de espera no tom de parceiro: curtas e naturais (variam para não repetir)
@@ -1209,8 +1240,8 @@ const ESPERAS = ["Deixa comigo, André.", "Já tô vendo isso pra você, André.
 const ESPERAS_SAUDACAO = ["Deixa comigo.", "Já tô vendo isso pra você.", "Bora lá, puxando os dados.", "Um segundinho, já te falo."];
 function avisoImediato() {
   const inicio = saudouAgora || conv.msgs.filter(m => m.quem === "u").length <= 1; // 1ª fala da conversa: cumprimenta
-  const t = inicio && !conv.saudou ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
-  if (inicio) conv.saudou = true; // já cumprimentou nesta conversa: daqui pra frente, só "André"
+  const t = inicio && !jaSaudou() ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
+  if (inicio) marcarSaudou(); // já cumprimentou nesta conversa: daqui pra frente, só "André"
   saudouAgora = false; ackFeito = true;
   $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
@@ -1743,7 +1774,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j94";
+const VER_J = "j95";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2270,7 +2301,8 @@ function abrirCadastroVoz() {
     if (r.ok) {
       registrarAcesso("voz_cadastrada", "semelhança entre as frases: " + r.intra.join(", ")).catch(() => {});
       q("cvFrase").textContent = "Pronto! Agora eu reconheço a sua voz.";
-      setTimeout(() => { el.remove(); retomarSentinela(); responder("Pronto, André! Sua voz tá cadastrada. A cada conversa eu reconheço melhor, e se outra pessoa falar comigo, eu pergunto quem é e te aviso."); }, 1800);
+      setTimeout(() => { el.remove(); retomarSentinela(); const ok = "Pronto, André! Sua voz tá cadastrada. A cada conversa eu reconheço melhor, e se outra pessoa falar comigo, eu pergunto quem é e te aviso.";
+        hist.push({ role: "user", content: "(o André concluiu agora o cadastro da voz no app — as 6 frases foram gravadas com sucesso)" }, { role: "assistant", content: ok }); responder(ok); }, 1800);
     } else {
       q("cvFrase").textContent = "Não deu certo: " + r.motivo + ". Vamos de novo, num lugar mais silencioso?";
       gravs.length = 0; i = 0; q("cvGravar").style.display = ""; setTimeout(mostrar, 2600);
@@ -2279,10 +2311,13 @@ function abrirCadastroVoz() {
   mostrar();
 }
 
+let ultimoEnvio = { k: "", em: 0 };
 async function enviar(txt, op = {}) {
   txt = (txt || "").trim();
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
   if (!txt) return;
+  { const k = sem(txt).replace(/[^a-z0-9 ]/g, "").trim(); // a mesma frase chegou duas vezes em 1 s (09/12): manda só uma
+    if (k && k === ultimoEnvio.k && Date.now() - ultimoEnvio.em < 6000) return; ultimoEnvio = { k, em: Date.now() }; }
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
   if (porVoz) ultimaEnviada = { t: txt, em: Date.now() };
   if (porVoz) txt = semDobra(txt); // iPhone às vezes manda a frase dobrada
@@ -2315,6 +2350,7 @@ async function enviar(txt, op = {}) {
     if (v?.quem === "outro") return desafiarVoz(txt, v);
   }
   perguntasHoje++;
+  mostrarPergunta(txt);
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
   const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1600);
@@ -2325,8 +2361,8 @@ async function enviar(txt, op = {}) {
     .then(async r => {
       if (verifP && !visitante) { const v = await comPrazo(verifP, 2500); if (v?.quem === "outro") { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); calar(); return desafiarVoz(txt, v); } } // voz desconhecida: a resposta não aparece
       clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
-      if (saudouAgora && r && !conv.saudou && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
-      if (r && typeof r === "string") { if (conv.saudou) r = semSaudacao(r); else if (RE_SAUDA_INICIO.test(r)) conv.saudou = true; } // saudação só uma vez por conversa (08/12)
+      if (saudouAgora && r && !jaSaudou() && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
+      if (r && typeof r === "string") { if (jaSaudou()) r = semSaudacao(r); else if (RE_SAUDA_INICIO.test(r)) marcarSaudou(); } // saudação só uma vez por conversa (08/12)
       saudouAgora = false; r = fecho(r); anotarOffline(txt, r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = porVoz && !encerrarDepois && !!Rec; if (escutarDepois) escutaAuto = true; responder(r, txt); subEstado(); }) // conversa contínua (08/12): respondeu por voz, o microfone reabre sozinho e espera ele continuar
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
