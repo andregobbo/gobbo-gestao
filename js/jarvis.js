@@ -1532,7 +1532,8 @@ function interpretar(txt) {
   { const sp = spotify.comando(t); if (sp) { perguntaDoCerebro = false; spotifyFundoAte = 0; return sp; } } // ele assumiu o controle da música // "toca …", "pausa", "próxima", "volume 40", "conectar Spotify"
   if (/(apag|desativ|exclu|remov|esquec)[a-z]* (o )?(reconhecimento d[ae] |cadastro d[ae] )?(minha |a )?voz/.test(t)) { perguntaDoCerebro = false;
     return trava.confirmarForcado("apagar o cadastro da sua voz").then(ok => { if (!ok) return "Sem o " + trava.nomeBio() + " eu não apago, André."; vozid.apagar(); registrarAcesso("voz_apagada", "").catch(() => {}); return "Feito, André. Apaguei sua impressão de voz deste aparelho. Quando quiser, é só dizer: cadastrar minha voz."; }); }
-  if (/(cadastr|grav|registr|trein|ensin|aprend)[a-z]* (a |minha |sua )?voz|(re)?cadastr[a-z]* (de )?voz/.test(t)) { perguntaDoCerebro = false; return cadastroVoz(); }
+  if (/\bvoz\b/.test(t) && /(cadastr|grav|registr|trein|ensin|aprend|reconhec)/.test(t) && t.split(/\s+/).length <= 14
+      && !/(sua voz|voz do jarvis|voz neural|trocar|mudar|escolh|reconhece (a )?minha|conhece (a )?minha|sabe (a )?minha)/.test(t)) { perguntaDoCerebro = false; return cadastroVoz(); } // "cadastrar a minha voz", "grava minha voz", "quero cadastrar minha voz agora"
   if (/(voce )?(reconhece|conhece|sabe) (a )?minha voz/.test(t)) { perguntaDoCerebro = false; const p = vozid.perfil();
     return p ? `Reconheço sim, André! Cadastrada em ${C.dataBR(String(p.em).slice(0, 10))}, e a cada conversa eu reconheço melhor. Se outra pessoa falar comigo, eu pergunto quem é e te aviso.` : "Ainda não, André. Diga: Jarvis, cadastrar minha voz. Leva um minutinho."; }
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
@@ -1742,7 +1743,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j91";
+const VER_J = "j92";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2456,7 +2457,7 @@ async function iniciar() {
   $("bAnexo").onclick = () => $("arquivos").click();
   $("arquivos").onchange = e => { const fs = [...e.target.files].filter(f => f.size <= 200 * 1024 * 1024); if (fs.length < e.target.files.length) responder("André, arquivo acima de 200 MB eu não consigo receber; mandei só os outros.");
     anexosSel.push(...fs); e.target.value = ""; mostrarAnexos(); $("texto").focus(); };
-  $("atalhos").innerHTML = ["Nova conversa", "Meus avisos", "Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
+  $("atalhos").innerHTML = [...(vozid.cadastrada() ? [] : ["Cadastrar minha voz"]), "Nova conversa", "Meus avisos", "Bom dia", "Checkup", "Calendário", "Objetivos", "Notícias", "Caixa do mês", "Fretes do mês", "Levíssima", "Bônus"]
     .map(a => `<button type="button">${a}</button>`).join("");
   $("atalhos").querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
 
