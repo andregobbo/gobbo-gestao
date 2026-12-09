@@ -16,7 +16,7 @@ Segredos não ficam aqui (repositório público): a chave do Supabase vem do Cha
 (gobbo-backup-supabase) e o login do Claude é o do próprio Claude Code (claude auth login).
 O registro (ponte.log) guarda só horários, ids e tempos, nunca o texto das perguntas.
 """
-import datetime, glob, math, uuid, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
+import datetime, glob, hashlib, math, uuid, json, os, re, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
 
 URL = "https://uafyxzseyyevvdwnctfm.supabase.co"
 PASTA = os.path.expanduser("~/.gobbo/jarvis-ponte")
@@ -740,50 +740,81 @@ def bloco_especialistas(pergunta, agente_id=None):
 RE_ROTINAS = re.compile(r"\b(rotinas?|sistema|plataforma|funcionando|rodou|rodaram|travou|lancamentos|conferencia|briefing|agendad)")
 
 
-def montar_texto(p, iniciada):
+# Economia de tokens (pedido do André, 08/12): as conversas do dia rodam numa sessão só do Claude. O que ele já recebeu
+# nela (afinidade, lições, estilo, especialistas, notas do Cérebro, painel) não vai de novo: só o que é novo para a sessão.
+# A lista do que já foi é renovada a cada 4 h (o Claude pode ter compactado a conversa) e na sessão do dia seguinte.
+RE_GESTAO = re.compile(r"(frete|fatur|caixa|conta|pagar|pagament|receb|lanc|despes|empresa|gobbo|logistic|motorista|caminh|bonus|frota|diesel|abastec|"
+                       r"cliente|pendenc|alerta|resumo|situac|gestao|meta|lucro|resultado|dinheiro|saldo|boleto|vencid|cheque|socio|holding|agente|"
+                       r"equipe|propost|impost|nota fiscal|\bnf\b|cte|manutenc|oficina|pneu|seguro|ipva|licenciamento|banco|emprestimo|divida|orcamento|kanban)")
+def montar_texto(p, iniciada, mem=None):
     agora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     # a pergunta vem primeiro: vira o título da conversa no aplicativo Claude
     texto = f"{p['pergunta']}\n\n(Agora: {agora}, horário de São Paulo.)"
     painel = (p.get("contexto") or "").strip()
+    mem = mem if mem is not None else {}
+    if time.time() - mem.get("enviados_em", 0) > 4 * 3600:
+        mem["enviados"], mem["enviados_em"] = [], time.time()
+    ja = list(mem.get("enviados") or []); jas = set(ja); repetiu = [False]
+    def novo(k):
+        h = hashlib.sha1(k.encode("utf-8")).hexdigest()[:10]
+        if h in jas:
+            repetiu[0] = True; return False
+        jas.add(h); ja.append(h); return True
+    def fim(t):
+        mem["enviados"] = ja[-800:]
+        return t
+    q = _norm(p["pergunta"])
     if "RESPOSTA PRONTA DO JARVIS" in p["pergunta"]:  # o app já tem os dados (clima, agenda, avisos…): só dar o tom, rápido
-        af = afinidade()
-        if af and not iniciada:
-            texto += "\n\nO que você já sabe do André:\n" + "\n".join("- " + x["texto"] for x in af[-25:])
-        return texto + "\n\n(RESPOSTA RÁPIDA: não pesquise nem consulte nada; os dados acima já estão conferidos. Responda já, no seu jeito próximo e divertido.)"
-    if not iniciada:
-        af = afinidade()
+        af = [x for x in afinidade()[-25:] if novo("af:" + x["texto"])] if not iniciada else []
         if af:
-            texto += "\n\nO que você já sabe do André (afinidade construída nas conversas):\n" + "\n".join("- " + x["texto"] for x in af[-60:])
-        ex = exemplos_estilo(p["pergunta"])
+            texto += "\n\nO que você já sabe do André:\n" + "\n".join("- " + x["texto"] for x in af)
+        return fim(texto + "\n\n(RESPOSTA RÁPIDA: não pesquise nem consulte nada; os dados acima já estão conferidos. Responda já, no seu jeito próximo e divertido.)")
+    if not iniciada:
+        af = [x for x in afinidade()[-60:] if novo("af:" + x["texto"])]
+        if af:
+            texto += ("\n\nNovidades sobre o André (o resto você já recebeu hoje nesta sessão):\n" if repetiu[0] else
+                      "\n\nO que você já sabe do André (afinidade construída nas conversas):\n") + "\n".join("- " + x["texto"] for x in af)
+        ex = [e for e in exemplos_estilo(p["pergunta"]) if novo("es:" + str(e.get("pergunta", ""))[:200] + str(e.get("resposta", ""))[:200])]
         if ex:
             texto += fmt_estilo(ex)
-        li = licoes()
+        li = [x for x in licoes() if novo("li:" + x["texto"])]
         if li:
             texto += "\n\nLIÇÕES QUE VOCÊ JÁ APRENDEU COM AS SITUAÇÕES REAIS COM O ANDRÉ (siga em silêncio; nunca as mencione nem volte a respostas antigas por causa delas):\n" + "\n".join("- " + x["texto"] for x in li)
-    if iniciada:  # conversa já em andamento: só os exemplos do mesmo assunto, se houver
-        ex = exemplos_estilo(p["pergunta"], so_parecidos=True)
+        if repetiu[0]:
+            texto += "\n\n(Afinidade, lições e estilo que você recebeu antes nesta sessão continuam valendo.)"
+    if iniciada:  # conversa já em andamento: só os exemplos do mesmo assunto, se houver e se ainda não foram
+        ex = [e for e in exemplos_estilo(p["pergunta"], so_parecidos=True) if novo("es:" + str(e.get("pergunta", ""))[:200] + str(e.get("resposta", ""))[:200])]
         if ex:
             texto += "\n\n(Referência de estilo para este assunto:)" + fmt_estilo(ex)
-    if painel and not iniciada:
-        texto += f"\n\nPainel da gestão (só consulta: use APENAS se a pergunta for sobre isso; não comente o resto por conta própria):\n{painel[:20000]}"
-    elif not iniciada:
+    if painel and not iniciada and (RE_GESTAO.search(q) or p.get("_agente")):  # painel da empresa só quando a pergunta é de gestão
+        if novo("pn:" + painel):
+            texto += f"\n\nPainel da gestão (só consulta: use APENAS se a pergunta for sobre isso; não comente o resto por conta própria):\n{painel[:20000]}"
+        else:
+            texto += "\n\n(Painel da gestão: o mesmo que você já recebeu nesta sessão.)"
+    elif not iniciada and not painel:
         hist = "\n".join(("André: " if m.get("role") == "user" else "JARVIS: ") + str(m.get("content", ""))[:1500]
                          for m in (p.get("historico") or [])[-10:])
         if hist:
             texto += f"\n\nConversa até aqui no JARVIS:\n{hist}"
-    texto += bloco_especialistas(p["pergunta"], p.get("_agente"))
-    if RE_ROTINAS.search(_norm(p["pergunta"])):
+    esp = bloco_especialistas(p["pergunta"], p.get("_agente"))
+    if esp:
+        if novo("esp:" + esp):
+            texto += esp
+        else:
+            nomes = re.findall(r"\n- ([^(\n]+?) \(", esp)
+            texto += f"\n\n(CONSELHO DE ESPECIALISTAS: os mesmos que você já recebeu nesta sessão{': ' + ', '.join(nomes) if nomes else ''}; considere a visão deles.)"
+    if RE_ROTINAS.search(q):
         try:
             n = api("GET", "/rest/v1/notas_internas?chave=eq.jarvis_saude&select=texto") or []
             if n:
                 texto += "\n\nAUTOCHECAGEM DAS ROTINAS E DA PLATAFORMA (feita pela ponte a cada 30 min):\n" + n[0]["texto"][:3000]
         except Exception:  # noqa
             pass
-    rel = cerebro_relevantes(p["pergunta"])
+    rel = [c for c in (cerebro_relevantes(p["pergunta"]) or []) if novo("ce:" + c["titulo"] + str(c.get("resumo", "")) + str(c.get("atualizado_em", "")))]
     if rel:
         texto += ("\n\nDO CÉREBRO (base de conhecimento que o André te ensinou; use se ajudar a responder, sem despejar o resto):\n"
                   + "\n".join(f"- {c['titulo']} [{c['tipo']} · {c['dono']}]: {c['resumo']}\n  {str(c.get('conteudo') or '')[:1500]}" for c in rel))
-    return texto
+    return fim(texto)
 
 
 def responder(p, status, resposta):
@@ -814,7 +845,7 @@ def tratar(p):
             return
         sid, nome_dia = sessao_da_conversa(cid, est)
         sest = estado(sid) if sid != cid else est
-        texto = montar_texto(p, est.get("iniciada"))
+        texto = montar_texto(p, est.get("iniciada"), sest if sid != cid else est)
         if sid != cid and sest.get("iniciada") and not est.get("iniciada"):  # conversa nova dentro do diálogo do dia
             texto = (f"— NOVA CONVERSA NO JARVIS · {datetime.datetime.now().strftime('%H:%M')} "
                      "(assunto novo: o que veio antes hoje é só contexto; responda a esta pergunta) —\n\n") + texto
