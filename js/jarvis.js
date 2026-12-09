@@ -1774,7 +1774,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j95";
+const VER_J = "j96";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2317,7 +2317,7 @@ async function enviar(txt, op = {}) {
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
   if (!txt) return;
   { const k = sem(txt).replace(/[^a-z0-9 ]/g, "").trim(); // a mesma frase chegou duas vezes em 1 s (09/12): manda só uma
-    if (k && k === ultimoEnvio.k && Date.now() - ultimoEnvio.em < 6000) return; ultimoEnvio = { k, em: Date.now() }; }
+    if (k && k === ultimoEnvio.k && Date.now() - ultimoEnvio.em < 20000) return; ultimoEnvio = { k, em: Date.now() }; }
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
   if (porVoz) ultimaEnviada = { t: txt, em: Date.now() };
   if (porVoz) txt = semDobra(txt); // iPhone às vezes manda a frase dobrada
