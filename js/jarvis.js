@@ -1103,13 +1103,25 @@ async function configurarCerebro() {
   return "Chave gravada no cofre, André. " + teste;
 }
 let saudouAgora = false, ackFeito = false;
+// Saudação uma vez só (pedido do André, 08/12): depois do primeiro "boa noite, André", as respostas o chamam só pelo nome.
+const RE_SAUDA_INICIO = /^\s*(?:ol[aá][,!]?\s*)?(?:bom dia|boa tarde|boa noite)\b/i;
+const NOMES_PROPRIOS = /^(Americana|Gobbo|Palmeiras|Gabriela|Lu[ií]sa|Henrico|Lev[ií]ssima|Campinas|S[aã]o|Santa|Nova|Sumar[eé]|JARVIS|Jarvis|Kátia|Katia|Felipe|Nicolas)\b/;
+function semSaudacao(r) {
+  const m = r.match(/^\s*(?:ol[aá][,!]?\s*)?(?:bom dia|boa tarde|boa noite)(?:\s+de novo)?\s*[,!.]*\s*(andr[ée])?\s*[,!.]*\s*/i);
+  if (!m) return r;
+  let resto = r.slice(m[0].length);
+  if (!resto) return r;
+  if (!NOMES_PROPRIOS.test(resto) && /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]/.test(resto)) resto = resto[0].toLowerCase() + resto.slice(1);
+  return "André, " + resto;
+}
 // Frases de espera no tom de parceiro: curtas e naturais (variam para não repetir)
 const ESPERAS = ["Deixa comigo, André.", "Já tô vendo isso pra você, André.", "Bora lá, André. Puxando os dados.",
   "Um segundinho, André, já te falo.", "Opa, deixa eu checar aqui, André.", "Certo, André. Consultando agora."];
 const ESPERAS_SAUDACAO = ["Deixa comigo.", "Já tô vendo isso pra você.", "Bora lá, puxando os dados.", "Um segundinho, já te falo."];
 function avisoImediato() {
   const inicio = saudouAgora || conv.msgs.filter(m => m.quem === "u").length <= 1; // 1ª fala da conversa: cumprimenta
-  const t = inicio ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
+  const t = inicio && !conv.saudou ? `${saudacao()}, André. ${umDe(ESPERAS_SAUDACAO)}` : umDe(ESPERAS);
+  if (inicio) conv.saudou = true; // já cumprimentou nesta conversa: daqui pra frente, só "André"
   saudouAgora = false; ackFeito = true;
   $("subEstado").textContent = "consultando o Claude…"; legenda(t); // aparece escrito na hora, mesmo sem som
   if (porVoz || vozLigada) falarAck(t);
@@ -1609,7 +1621,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j82";
+const VER_J = "j83";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2006,7 +2018,8 @@ async function enviar(txt, op = {}) {
   respostaDoCerebro = false;
   Promise.resolve().then(() => interpretar(txt)).then(r => emTomDeConversa(txt, r))
     .then(r => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3);
-      if (saudouAgora && r && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
+      if (saudouAgora && r && !conv.saudou && !/^(bom dia|boa tarde|boa noite)/i.test(r)) r = `${saudacao()}, André. ` + r; // cumprimentou junto com um pedido rápido
+      if (r && typeof r === "string") { if (conv.saudou) r = semSaudacao(r); else if (RE_SAUDA_INICIO.test(r)) conv.saudou = true; } // saudação só uma vez por conversa (08/12)
       saudouAgora = false; r = fecho(r); hist.push({ role: "user", content: txt }, { role: "assistant", content: r }); hist.splice(0, Math.max(0, hist.length - 12));
       escutarDepois = porVoz && !encerrarDepois && !!Rec; if (escutarDepois) escutaAuto = true; responder(r, txt); subEstado(); }) // conversa contínua (08/12): respondeu por voz, o microfone reabre sozinho e espera ele continuar
     .catch(e => { clearTimeout(ack); clearTimeout(ack2); clearTimeout(ack3); responder("Não consegui gravar agora (" + e.message + "). Tente de novo.", txt); });
