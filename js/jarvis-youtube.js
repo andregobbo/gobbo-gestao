@@ -4,6 +4,16 @@
 // pausa na hora); depois disso o JARVIS pode tocar a música sozinho, inclusive quando o pedido vem por voz.
 const VIDEO = "pAgnJDJN4VA"; // AC/DC - Back In Black (Official Video), acdcVEVO
 let player = null, pronto = false, destravado = false, carregando = null;
+// Só instrumental (pedido do André, 08/12): o vocal entra aos ~26,6 s; tocamos só a introdução de guitarra da gravação
+// original e repetimos o riff em loop enquanto o JARVIS fala (1ª vez do começo, depois volta para o riff).
+const FIM_INSTR = 23.5, VOLTA_RIFF = 6;
+let laco = null;
+function vigiarLaco() {
+  clearInterval(laco);
+  laco = setInterval(() => {
+    try { if (player.getPlayerState() === 1 && player.getCurrentTime() >= FIM_INSTR) player.seekTo(VOLTA_RIFF, true); } catch { /* */ }
+  }, 120);
+}
 
 function carregarApi() {
   if (carregando) return carregando;
@@ -41,7 +51,7 @@ const estado = () => { try { return player.getPlayerState(); } catch { return -1
 /** Toca do começo. Resolve true se a música começou de verdade em até 3 s. */
 export function tocar(volume = 45) {
   if (!pronto) return Promise.resolve(false);
-  try { player.unMute(); player.setVolume(volume); player.seekTo(0, true); player.playVideo(); } catch { return Promise.resolve(false); }
+  try { player.unMute(); player.setVolume(volume); player.seekTo(0, true); player.playVideo(); vigiarLaco(); } catch { return Promise.resolve(false); }
   return new Promise(ok => {
     const t0 = Date.now();
     const v = setInterval(() => {
@@ -56,5 +66,5 @@ export const tocando = () => estado() === 1;
 /** Para com um fade curto (no iPhone para direto). */
 export function parar() {
   if (!player || !tocando()) return;
-  let v = 45; const f = setInterval(() => { v -= 6; if (v <= 0) { clearInterval(f); try { player.pauseVideo(); } catch { /* */ } } else volume(v); }, 120);
+  let v = 45; const f = setInterval(() => { v -= 6; if (v <= 0) { clearInterval(f); clearInterval(laco); try { player.pauseVideo(); } catch { /* */ } } else volume(v); }, 120);
 }
