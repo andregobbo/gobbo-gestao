@@ -525,7 +525,7 @@ function lembrar(txt) { // fatos ensinados que combinam com a pergunta
 
 // ---------------- clima (Open-Meteo: só recebe a localização, nenhum dado da empresa) ----------------
 const TEMPO = { 0: "céu limpo", 1: "poucas nuvens", 2: "parcialmente nublado", 3: "nublado", 45: "neblina", 48: "neblina", 51: "garoa", 53: "garoa", 55: "garoa forte",
-  61: "chuva fraca", 63: "chuva", 65: "chuva forte", 80: "pancadas de chuva", 81: "pancadas de chuva", 82: "temporal", 95: "trovoadas", 96: "trovoadas com granizo", 99: "trovoadas com granizo" };
+  61: "chuva fraca", 63: "chuva", 65: "chuva forte", 80: "pancadas de chuva", 81: "pancadas de chuva", 82: "temporal", 95: "trovoadas", 96: "pancadas fortes com trovoadas", 99: "pancadas fortes com trovoadas" }; // o código de granizo do Open-Meteo não é confiável no Brasil (08/12)
 let clima = null, climaAqui = null; // clima = Americana-SP (casa); climaAqui = onde o André está, quando estiver longe
 const CASA = { lat: -22.7392, lon: -47.3311, nome: "Americana" };
 const LONGE_KM = 25;
@@ -548,6 +548,7 @@ async function nomeDoLugar(p) {
   } catch { return "onde você está"; }
 }
 // Previsão de outros dias (08/12: "dia 11 de dezembro vai chover?" ficava sem resposta): Open-Meteo, 16 dias, Americana.
+let ultimaPrevisaoEm = 0;
 const DIAS_SEM = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
 const NOME_DIA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 function pedidoPrevisaoDia(t) {
@@ -1549,9 +1550,10 @@ function interpretar(txt) {
   }
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
   if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
-  { const pd = pedidoPrevisaoDia(t); if (pd) return previsaoDosDias(pd).catch(() => cerebro(txt)); } // "amanhã vai chover?", "dia 11", "sábado": previsão de verdade (08/12)
+  { const pd = pedidoPrevisaoDia(t) || (Date.now() - ultimaPrevisaoEm < 180000 && t.split(/\s+/).length <= 7 && !/(agenda|compromisso|reuni|frete|conta|pagar|lancament|jogo|palmeiras|dolar|noticia|email|tarefa|viagem|estrada)/.test(t) ? pedidoPrevisaoDia(t + " previsao") : null); // "e amanhã?" logo depois de falar do tempo
+    if (pd) { ultimaPrevisaoEm = Date.now(); return previsaoDosDias(pd).catch(() => cerebro(txt)); } } // "amanhã vai chover?", "dia 11", "sábado": previsão de verdade (08/12)
   if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
-  if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return carregarClima(true).then(falaClima).catch(() => falaClima(clima));
+  if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return (ultimaPrevisaoEm = Date.now(), carregarClima(true)).then(falaClima).catch(() => falaClima(clima));
   if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
     const it = n.flatMap(x => x.itens.slice(0, 2).map(i => i.titulo)); return it.length ? "Manchetes de hoje:\n" + it.slice(0, 8).map(x => "• " + x).join("\n") : "Não consegui buscar as notícias agora."; });
   if (/(checkup|check-up|varredura|diagnostico|verifica tudo|verificar tudo)/.test(t)) return checkup();
@@ -1656,7 +1658,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j84";
+const VER_J = "j85";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
