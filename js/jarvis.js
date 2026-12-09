@@ -920,10 +920,12 @@ async function perguntarPonte(txt, corpo) {
   ultimaPerguntaId = p.id; marcarAtual("enviada");
   const inicio = Date.now(), ate = inicio + (corpo.anexos?.length ? 720000 : 260000); // arquivo/vídeo leva mais tempo
   while (Date.now() < ate) {
-    await new Promise(r => setTimeout(r, 1200));
+    await new Promise(r => setTimeout(r, Date.now() - inicio < 40000 ? 450 : 1200)); // 09/12: confere 2x por segundo no começo (resposta sai antes)
     const { data: r } = await cli.from("jarvis_perguntas").select("status, resposta").eq("id", p.id).maybeSingle();
     if (r?.status === "pensando") marcarAtual("recebida");
-    if (r?.status === "pronta") { marcarAtual("recebida"); return r.resposta; }
+    if (r?.status === "pronta") { // já começa a gerar o áudio da 1ª frase enquanto o app termina de preparar a resposta
+      marcarAtual("recebida"); try { const f1 = frases(String(r.resposta || "").replace(/\[\[ENCERRAR\]\]/g, ""))[0]; if (f1 && (porVoz || vozLigada)) voz.preparar([f1]); } catch { /* */ }
+      return r.resposta; }
     if (r?.status === "erro") { ultimoErroPonte = r.resposta || ""; return null; }
     if (r?.status === "nova" && Date.now() - inicio > 6000) { ponteVistaEm = 0; if (!(await verPonte())) { ultimoErroPonte = "dormindo"; return null; } } // ninguém pegou: Mac dormindo (a pergunta fica com ele)
   }
@@ -1774,7 +1776,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j96";
+const VER_J = "j97";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -2257,7 +2259,8 @@ async function tratarVisitante(txt) {
 async function cadastroVoz() {
   if (!(await trava.confirmarForcado("cadastrar a sua voz"))) return "Sem o " + trava.nomeBio() + " eu não cadastro voz nenhuma, André.";
   setTimeout(abrirCadastroVoz, 400);
-  return "Bora, André! Vou te mostrar 6 frases. Num lugar sem barulho, toque em gravar e leia cada uma no seu jeito normal de falar.";
+  respostaDoCerebro = true; // frase fixa do app (09/12): não passa pelo Claude, sai na hora e não muda a cada tentativa
+  return vozid.cadastrada() ? "Abrindo o cadastro de novo, André: toque em gravar e leia cada frase." : "Abrindo o cadastro, André: toque em gravar e leia cada frase no seu jeito normal.";
 }
 function abrirCadastroVoz() {
   vozid.preparar().catch(() => {});
@@ -2353,7 +2356,7 @@ async function enviar(txt, op = {}) {
   mostrarPergunta(txt);
   estado("pensando");
   ackEspecial = ""; ackFeito = false; saudouAgora = false;
-  const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1600);
+  const ack = setTimeout(() => { if (ackFeito) return; $("subEstado").textContent = ackEspecial ? "preparando o briefing…" : "verificando…"; if (porVoz || vozLigada) falarAck(ackEspecial || ACKS[perguntasHoje % ACKS.length]); }, 1000);
   const ack2 = setTimeout(() => { $("subEstado").textContent = "pesquisando e conferindo as fontes…"; if ((porVoz || vozLigada) && !ackEspecial) falarAck(umDe(["Tô cruzando as fontes aqui, André, só mais um pouquinho.", "Conferindo em mais de uma fonte pra não te passar nada errado.", "Validando as informações, já já te falo."])); }, 9000);
   const ack3 = setTimeout(() => { $("subEstado").textContent = "quase lá…"; if (porVoz || vozLigada) falarAck(umDe(["Tô quase terminando, André.", "Finalizando aqui, só um instante.", "Já tô montando a resposta, André."])); }, 24000);
   respostaDoCerebro = false;

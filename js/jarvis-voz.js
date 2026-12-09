@@ -111,7 +111,7 @@ function tocar(url) {
  */
 export function falar(partes, op = {}) {
   const g = ++geracao;
-  const audios = partes.map(p => gerar(p, op.rapido || p.length < 60));
+  const audios = partes.map((p, i) => gerar(p, op.rapido || i === 0 || p.length < 60)); // 1ª frase no modo rápido: começa a falar antes (09/12)
   audios.forEach(a => a.catch(() => { /* tratado abaixo */ }));
   const anterior = op.esperar ? atual : Promise.resolve();
   if (!op.esperar && audio) { try { audio.pause(); } catch { /* */ } if (soltar) soltar(); }
