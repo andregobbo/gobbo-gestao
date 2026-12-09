@@ -547,6 +547,38 @@ async function nomeDoLugar(p) {
     return cid ? cid + (uf && j.countryCode === "BR" ? " – " + uf : j.countryName && j.countryCode !== "BR" ? ", " + j.countryName : "") : "onde você está";
   } catch { return "onde você está"; }
 }
+// Previsão de outros dias (08/12: "dia 11 de dezembro vai chover?" ficava sem resposta): Open-Meteo, 16 dias, Americana.
+const DIAS_SEM = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
+const NOME_DIA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+function pedidoPrevisaoDia(t) {
+  if (!/(chov|chuva|tempo|previs|temperatura|calor|frio|clima|\bsol\b|garoa|tempestade|esfri|esquent)/.test(t)) return null;
+  if (/(tempo de viagem|quanto tempo|tempo pra chegar|tempo ate|faz tempo|tempo livre|tempo de entrega)/.test(t)) return null;
+  const base = new Date(); base.setHours(12, 0, 0, 0);
+  const mais = n => { const d = new Date(base); d.setDate(d.getDate() + n); return d; };
+  if (/depois de amanha/.test(t)) return [mais(2)];
+  if (/\bamanha\b/.test(t)) return [mais(1)];
+  if (/(fim de semana|final de semana|fds)/.test(t)) { const ate = (6 - base.getDay() + 7) % 7 || 7; return base.getDay() === 6 ? [mais(0), mais(1)] : base.getDay() === 0 ? [mais(0)] : [mais(ate), mais(ate + 1)]; }
+  if (/(essa semana|esta semana|proximos dias|semana que vem|proxima semana)/.test(t)) { const ini = /(semana que vem|proxima semana)/.test(t) ? (8 - base.getDay()) % 7 || 7 : 1; return [0, 1, 2, 3, 4].map(i => mais(ini + i)); }
+  const md = t.match(/\bdia (\d{1,2})\b/);
+  if (md) { const n = +md[1]; if (n < 1 || n > 31) return null; const d = new Date(base); if (n < d.getDate()) d.setMonth(d.getMonth() + 1); d.setDate(n); return [d]; }
+  const ds = DIAS_SEM.findIndex(x => new RegExp("\\b" + x + "(-feira)?\\b").test(t));
+  if (ds >= 0) return [mais((ds - base.getDay() + 7) % 7 || 7)];
+  return null;
+}
+async function previsaoDosDias(dias) {
+  const loc = CASA;
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code&timezone=America%2FSao_Paulo&forecast_days=16`;
+  const j = await (await fetch(u)).json(), d = j.daily;
+  const iso = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const linhas = dias.map(x => {
+    const i = d.time.indexOf(iso(x)), nome = `${NOME_DIA[x.getDay()]}, ${String(x.getDate()).padStart(2, "0")}/${String(x.getMonth() + 1).padStart(2, "0")}`;
+    if (i < 0) return `${nome}: ainda está longe demais, a previsão confiável vai até 16 dias.`;
+    const ch = d.precipitation_probability_max[i] ?? 0, mm = d.precipitation_sum[i] ?? 0;
+    return `${nome}: ${TEMPO[d.weather_code[i]] || "tempo variável"}, máxima de ${Math.round(d.temperature_2m_max[i])} e mínima de ${Math.round(d.temperature_2m_min[i])} graus, `
+      + (ch >= 60 ? `chance alta de chuva (${ch}%${mm >= 1 ? `, uns ${Math.round(mm)} mm` : ""})` : ch >= 30 ? `chance média de chuva (${ch}%)` : `pouca chance de chuva (${ch}%)`);
+  });
+  return `Previsão pra Americana (Open-Meteo):\n` + linhas.join("\n");
+}
 async function previsao(loc) {
   // clima completo (Open-Meteo, gratuito, sem chave): sensação, janela de chuva hora a hora, UV, rajadas, nascer e pôr do sol
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat.toFixed(2)}&longitude=${loc.lon.toFixed(2)}`
@@ -1234,15 +1266,17 @@ async function cerebro(txt, extra = {}) {
 }
 
 // encerrar a conversa (09/12): a frase inteira é de despedida/fechamento, com "obrigado", "Jarvis", "certo" em volta
-const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "agradec[a-z]*", "grat[oa]", "valeu", "vlw", "jarvis", "jarbas", "jarviz", "nao", "nada", "muito", "certo",
+const _CORTES = "(?:" + ["muito obrigad[oa]", "obrigad[oa]", "obrigadao", "brigad[oa]", "(?:muito )?(?:otima|boa|excelente|perfeita|show de) resposta", "excelente", "maravilha", "fiquei (?:muito )?(?:feliz|satisfeito)", "gostei(?: muito| demais)?", "agradec[a-z]*", "grat[oa]", "valeu", "vlw", "jarvis", "jarbas", "jarviz", "nao", "nada", "muito", "certo",
   "ok", "okay", "beleza", "blz", "perfeito", "otimo", "show", "top", "massa", "joia", "legal", "demais", "entendi", "entendido", "anotado", "combinado", "fechado", "fechou",
   "tudo (?:certo|bem|otimo|joia|beleza|tranquilo)", "ta (?:bom|otimo|certo|perfeito|joia|beleza)", "ta", "tranquilo", "show de bola", "ajudou(?: muito| demais)?", "me ajudou(?: muito| demais)?",
   "foi (?:otimo|top|muito bom|perfeito|show)", "meu (?:amigo|parceiro|querido)", "amigo", "parceiro", "cara", "entao", "e isso(?: ai)?", "era (?:so )?isso", "so isso",
   "por (?:hoje|agora|enquanto)", "ate (?:mais|logo|amanha|depois|a proxima)", "tchau", "abraco", "boa (?:noite|tarde)", "bom dia", "bom descanso", "sim", "e", "ja", "pode", "mesmo", "viu", "hein", "ai"]
   .join("|") + "|[\\s,.!])*";
 // só agradecimento ou "tá ótimo" depois de uma resposta também é despedida ("não, muito obrigado, Jarvis", "valeu, ajudou demais")
+// pedido explícito de encerrar no meio de outras palavras ("muito obrigado, ótima resposta, vamos encerrar a conversa, boa noite")
+const RE_FECHA_EXPLICITO = /^(?!.*\b(e depois|e me|e manda|antes de|mas antes)\b)(?=(?:\S+\s+){0,30}\S*$).*\b(?:(?:vamos|pode|podemos|bora|ja pode|quero|vou)\s+)?(?:encerr|finaliz|fech|termin)[a-z]*\s+(?:a |nossa |essa |esta |o )?(?:conversa|papo)\b/;
 const RE_SO_AGRADECER = new RegExp("^\\s*" + _CORTES + "$");
-const ehAgradecimento = t => /(obrigad|valeu|vlw|agradec|grat[oa]|ajudou|era (so )?isso|so isso|mais nada|nada mais)/.test(t) && t.split(/\s+/).length <= 20 && RE_SO_AGRADECER.test(t);
+const ehAgradecimento = t => /(obrigad|brigad|valeu|vlw|agradec|grat[oa]|ajudou|era (so )?isso|so isso|mais nada|nada mais)/.test(t) && t.split(/\s+/).length <= 20 && RE_SO_AGRADECER.test(t);
 const RE_ENCERRAR = new RegExp("^\\s*" + _CORTES + "(?:pode |podemos |vamos |ja pode )?(?:" +
   "(?:fech|encerr|finaliz|termin)[a-z]*(?: (?:a|nossa|essa|esta|o|por|de)?\\s?(?:conversa|papo|caixa|aqui|ai|tudo|janela|por aqui|por hoje))?" +
   "|nova conversa|(?:e |era )?so isso|por (?:hoje|agora|enquanto) (?:e so|chega|ta bom)|fim de (?:papo|conversa)|tchau|ate (?:mais|logo|amanha)|nao,? obrigad[oa]" +
@@ -1401,7 +1435,7 @@ function interpretar(txt) {
     const ult = [...hist].reverse().find(h => h.role === "assistant");
     if (ult) { registrarSituacao("pediu_repetir", { fala: txt.slice(0, 160) }); porVoz = true; perguntaDoCerebro = false; aguardandoMais = false; return String(ult.content); }
   }
-  if ((RE_ENCERRAR.test(t) || (hist.length && ehAgradecimento(t))) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
+  if ((RE_ENCERRAR.test(t) || RE_FECHA_EXPLICITO.test(t) || (hist.length && ehAgradecimento(t))) && !(reuniao && RE_FIM_REUNIAO.test(t))) { // "feche por aqui, obrigado", "encerre nossa conversa"
     encerrarDepois = true; perguntaDoCerebro = false; aguardandoMais = false;
     return /nova conversa/.test(t) ? "Feito, André. Conversa fechada; quando quiser, começamos outra." : umDe(Date.now() - interrompidoEm < 20000 ? FALANDO_SOZINHO : DESPEDIDAS);
   }
@@ -1515,6 +1549,7 @@ function interpretar(txt) {
   }
   if (/^\s*(jarvis[\s,!.]*)?(bom dia|boa tarde|boa noite|ola|oi)\b/.test(t)) return saudar();
   if (/^\s*(ei |e ai |hey )?(jarvis|jarviz|jervis)[\s!.?,]*$/.test(t)) return chamado();
+  { const pd = pedidoPrevisaoDia(t); if (pd) return previsaoDosDias(pd).catch(() => cerebro(txt)); } // "amanhã vai chover?", "dia 11", "sábado": previsão de verdade (08/12)
   if (/^\s*(jarvis[\s,]*)?(pesquis|procur|busque|busca na|consulte na|me diga|me fale|explique|quem |o que e |qual e o preco|quanto esta|cotacao)/.test(t)) return cerebro(txt);
   if (/(clima|tempo hoje|previsao|vai chover|temperatura)/.test(t)) return carregarClima(true).then(falaClima).catch(() => falaClima(clima));
   if (/(noticia|manchete)/.test(t)) return (noticias ? Promise.resolve(noticias) : carregarNoticias()).then(n => {
@@ -1621,7 +1656,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j83";
+const VER_J = "j84";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
@@ -1805,7 +1840,7 @@ function desligarMedidor() {
 // - O iPhone desliga o reconhecimento sozinho nas pausas: religamos (por até 3 minutos de fala) juntando o texto.
 let recTxt = "", recInter = "", recSegurando = false, recSilencio = null, recEnviado = false;
 let recBase = "", recParado = false, recReinicios = 0, recInicio = 0;
-let escutaAuto = false; // microfone reaberto sozinho depois da resposta: se ele não falar em 8 s, fecha quieto
+let escutaAuto = false, ultimaEnviada = { t: "", em: 0 }; // microfone reaberto sozinho depois da resposta: se ele não falar em 8 s, fecha quieto
 const PAUSA_FIM = 4200, PAUSA_PENSANDO = 7000, ESPERA_INICIO = 12000, ESPERA_AUTO = 8000, FALA_MAX = 180000; // calma (08/12): pausa de respiração não é fim
 const FIM_PENDURADO = /\b(e|de|da|do|das|dos|que|para|pra|pro|com|em|no|na|nos|nas|o|a|os|as|um|uma|mas|ou|se|porque|quando|como|onde|qual|quais|tipo|entao|ai|tambem|sobre|ate|sem|por|pelo|pela|meu|minha|seu|sua|isso|esse|essa|eh|hum|ah|e ai)\s*$/;
 function armarSilencio() {
@@ -1827,6 +1862,10 @@ function fimOuvir() {
   ouvindo = false; clearTimeout(recSilencio); desligarMedidor(); $("bMic").classList.remove("segurando");
   const tudo = juntarFala(recTxt, recInter);
   const auto = escutaAuto; escutaAuto = false;
+  if (tudo && !recEnviado && ultimaEnviada.t && Date.now() - ultimaEnviada.em < (auto ? 120000 : 20000)) { // o iPhone devolveu a pergunta anterior
+    const a = palavras(ultimaEnviada.t), b = palavras(tudo), comum = b.filter(w => a.includes(w)).length;
+    if (b.length >= 3 && comum / b.length >= 0.75) { recEnviado = true; $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); return; }
+  }
   if (auto && tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { recEnviado = true; $("conversa").querySelector(".msg.ao-vivo")?.remove(); estado("pronto"); retomarSentinela(); return; } // barulho na escuta automática: ignora quieto
   if (tudo && !recEnviado && RE_FRAGMENTO.test(sem(tudo))) { // "ok", "e", "top", "me passe": pedaço solto, não vira pergunta
     recEnviado = true; registrarSituacao("fragmento_nao_enviado", { ouvido: tudo.slice(0, 60) });
@@ -1886,7 +1925,7 @@ function iniciarRec() {
     $("texto").value = tudo; if (tudo) falaAoVivo(tudo);
     planeta.pulso(.3); armarSilencio();
   };
-  rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; responder("Preciso de permissão do microfone para ouvir você."); } };
+  rec.onerror = e => { if (e.error === "not-allowed") { recParado = true; if (escutaAuto) { escutaAuto = false; estado("pronto"); retomarSentinela(); return; } responder("Preciso de permissão do microfone para ouvir você."); } }; // escuta automática bloqueada: fica quieto
   rec.onend = () => {
     // o aparelho encerrou sozinho, mas o André ainda não terminou (a pausa de fim não passou): continua ouvindo
     if (!recParado && ouvindo && !recEnviado && Date.now() - recInicio < FALA_MAX && recReinicios < 120) {
@@ -1998,6 +2037,7 @@ async function enviar(txt, op = {}) {
   if (anexosSel.length && db.getModo() === "supabase") return enviarComAnexos(txt, op);
   if (!txt) return;
   porVoz = !!op.voz; calar(); // nova pergunta interrompe a fala anterior
+  if (porVoz) ultimaEnviada = { t: txt, em: Date.now() };
   if (porVoz) txt = semDobra(txt); // iPhone às vezes manda a frase dobrada
   avisarEmUso();
   if (temPergunta() && Date.now() - conv.ultima > CONVERSA_PARADA_MS) encerrarConversa(); // passou o tempo: começa uma conversa nova
