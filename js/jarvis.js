@@ -1558,6 +1558,80 @@ function casa(t) {
   return `Executando “${nome}”, André.`;
 }
 
+// ---------------- lembretes e compromissos por voz (11/12): "me lembra às 15h de ligar pro posto" ----------------
+// Fica em jarvis_lembretes; o banco confere a cada minuto e manda a notificação no iPhone na hora (mesmo com o app fechado).
+// Compromisso ("marca reunião quinta às 10h"): avisa 30 min antes e na hora, e a rotina das 8h15 coloca no Outlook.
+const RE_LEMBRETE = /\b(me )?(lembra|lembre|lembrar|lembrete|avisa|avise|me avisa)\b/;
+const RE_COMPROMISSO = /\b(marca|marque|marcar|agenda|agende|agendar|anota|anote|coloca|coloque)\b.{0,30}\b(reuniao|compromisso|consulta|visita|encontro|horario|almoco|jantar|call|ligacao)\b|\b(na|pra|para a) (minha )?agenda\b/;
+const NUM_FALA = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, quinze: 15, vinte: 20, trinta: 30, quarenta: 40, meia: 30 };
+function quandoDaFala(t) {
+  const agora = new Date(); let d = new Date(agora), achouDia = false, achouHora = false, tirar = [];
+  const n = s => /^\d+$/.test(s) ? +s : NUM_FALA[s];
+  let m = t.match(/daqui (?:a |uns |umas )?(\d+|um|uma|dois|duas|tres|cinco|dez|quinze|vinte|trinta|quarenta|meia) ?(minutos?|min|horas?|h)\b( e meia)?/);
+  if (m) { const v = n(m[1]) || 0, h = /^h/.test(m[2]) || m[1] === "meia"; d = new Date(agora.getTime() + (m[1] === "meia" ? 30 : v * (h ? 60 : 1)) * 60000 + (m[3] ? 30 * 60000 : 0)); tirar.push(m[0]); return { d, tirar }; }
+  if ((m = t.match(/\bdepois de amanha\b/))) { d.setDate(d.getDate() + 2); achouDia = true; tirar.push(m[0]); }
+  else if ((m = t.match(/\bamanha\b/))) { d.setDate(d.getDate() + 1); achouDia = true; tirar.push(m[0]); }
+  else if ((m = t.match(/\bhoje\b/))) { achouDia = true; tirar.push(m[0]); }
+  else if ((m = t.match(/\b(?:na |no |nesta |neste |essa |esse |proxima |proximo )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira| feira)?\b/))) {
+    const alvo = DIAS_SEM.indexOf(m[1]); let dif = (alvo - agora.getDay() + 7) % 7; if (dif === 0) dif = 7; d.setDate(d.getDate() + dif); achouDia = true; tirar.push(m[0]); }
+  else if ((m = t.match(/\bdia (\d{1,2})(?:\/(\d{1,2}))?\b/))) { d.setDate(+m[1]); if (m[2]) d.setMonth(+m[2] - 1); if (d < agora && !m[2]) d.setMonth(d.getMonth() + 1); achouDia = true; tirar.push(m[0]); }
+  if ((m = [...t.matchAll(/\b(?:as |a |por volta das |umas )?(\d{1,2}|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: ?(?:h|horas?)| ?: ?(\d{2})| e (\d{1,2}|meia|quinze|trinta))?(?: ?(?:h|horas?))?(?: (?:e |)(\d{2}))?(?: (da manha|da tarde|da noite|de manha|de tarde|de noite))?\b/g)].find(x => /\b(as|a)\b/.test(x[0]) || /h|hora|:|manha|tarde|noite/.test(x[0])))) {
+    let h = n(m[1]), mi = m[2] ? +m[2] : m[3] ? (m[3] === "meia" ? 30 : n(m[3]) || 0) : m[4] ? +m[4] : 0;
+    if (/tarde|noite/.test(m[5] || "") && h < 12) h += 12;
+    if (h != null && h <= 23 && mi <= 59) { d.setHours(h, mi, 0, 0); achouHora = true; tirar.push(m[0]); }
+  } else if ((m = t.match(/\bmeio[ -]dia( e meia)?\b/))) { d.setHours(12, m[1] ? 30 : 0, 0, 0); achouHora = true; tirar.push(m[0]); }
+  if (!achouHora) return achouDia ? { d: null, faltaHora: true, tirar } : null;
+  if (!achouDia && d <= agora) { if (d.getHours() < 12 && agora.getHours() >= 12 && d.getHours() + 12 > agora.getHours()) d.setHours(d.getHours() + 12); else d.setDate(d.getDate() + 1); } // "às 3" depois do meio-dia = 15h
+  return { d, tirar };
+}
+const dataFalada = d => {
+  const hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0); const dif = Math.round((new Date(d).setHours(0, 0, 0, 0) - hoje0) / 86400000);
+  const dia = dif === 0 ? "hoje" : dif === 1 ? "amanhã" : dif < 7 ? (["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][d.getDay()]) : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `${dia} às ${d.getHours()}h${d.getMinutes() ? String(d.getMinutes()).padStart(2, "0") : ""}`;
+};
+async function pedidoLembrete(txt, t) {
+  if (db.getModo() !== "supabase") return "No modo demonstração eu não guardo lembretes, André.";
+  const comp = RE_COMPROMISSO.test(t) && !/\b(me )?(lembra|lembre)\b/.test(t.slice(0, 12));
+  const q = quandoDaFala(t);
+  if (!q) return null; // sem hora nem dia: não é um lembrete com hora, segue o fluxo normal
+  if (q.faltaHora) { perguntaDoCerebro = true; return `Que horas, André? Me fala de novo com o horário, tipo "${comp ? "marca reunião amanhã às 10h" : "me lembra amanhã às 9h de…"}".`; }
+  let o = txt; // o assunto: tira o comando e a hora da frase original
+  for (const p of [/^\s*(?:ei |ok )?jarvis[\s,!.]*/i, /\b(?:por favor|pfv)\b/i, /\b(?:me )?(?:lembra|lembre|lembrar|avisa|avise)(?:-me| me)?\b/i, /\b(?:marca|marque|marcar|agenda|agende|agendar|anota|anote|coloca|coloque)\b/i, /\b(?:na|pra|para a) (?:minha )?agenda\b/i])
+    o = o.replace(p, " ");
+  const semAc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  for (const tr of q.tirar) { const i = semAc(o).toLowerCase().indexOf(tr); if (i >= 0) o = o.slice(0, i) + " " + o.slice(i + tr.length); }
+  o = o.replace(/^\s*(?:de|que|pra|para|do|da|a|o|um|uma)\s+/i, "").replace(/\s+(?:de|que|pra|para)\s*$/i, "").replace(/\s{2,}/g, " ").replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, "").trim();
+  if (!o) o = comp ? "compromisso" : "o que você pediu";
+  o = o[0].toUpperCase() + o.slice(1);
+  if (q.d - Date.now() < 30000) return "Esse horário já passou, André. Me fala de novo com o horário certo?";
+  const cli = await db.supabase(), ap = trava.aparelho();
+  const linhas = [{ quando: q.d.toISOString(), texto: comp ? `Agora: ${o} (${dataFalada(q.d)})` : o, tipo: comp ? "compromisso" : "lembrete", aparelho: ap }];
+  if (comp && q.d - Date.now() > 40 * 60000) linhas.push({ quando: new Date(q.d - 30 * 60000).toISOString(), texto: `Daqui a 30 min: ${o}`, tipo: "compromisso", aparelho: ap });
+  const { error } = await cli.from("jarvis_lembretes").insert(linhas);
+  if (error) return "Não consegui guardar agora (" + error.message + "). Tenta de novo, André?";
+  respostaDoCerebro = true; perguntaDoCerebro = false;
+  return comp ? `Marcado, André: ${o}, ${dataFalada(q.d)}. Te aviso 30 minutos antes e na hora, e coloco no seu Outlook na próxima rotina.`
+    : `Combinado, André: ${dataFalada(q.d)} eu te lembro de ${o[0].toLowerCase() + o.slice(1)}.`;
+}
+async function meusLembretes(cancelar) {
+  if (db.getModo() !== "supabase") return "No modo demonstração não há lembretes.";
+  const cli = await db.supabase();
+  const { data } = await cli.from("jarvis_lembretes").select("id, quando, texto, tipo").is("enviado_em", null).eq("cancelado", false).order("quando").limit(10);
+  const l = (data || []).filter(x => !/^Daqui a 30 min/.test(x.texto));
+  if (cancelar) {
+    if (!data?.length) return "Não tem nenhum lembrete pendente, André.";
+    const ult = [...data].sort((a, b) => b.quando.localeCompare(a.quando))[0];
+    const base = ult.texto.replace(/^(Agora|Daqui a 30 min): /, "").replace(/ \(.*\)$/, "");
+    const ids = data.filter(x => x.texto.includes(base)).map(x => x.id);
+    await cli.from("jarvis_lembretes").update({ cancelado: true }).in("id", ids);
+    return `Cancelado, André: ${base}.`;
+  }
+  if (!l.length) return "Nenhum lembrete marcado, André. É só falar, tipo: me lembra às 15h de ligar pro posto.";
+  return "Seus lembretes, André: " + l.map(x => `${dataFalada(new Date(x.quando))}, ${x.texto.replace(/^Agora: /, "").replace(/ \(.*\)$/, "")}`).join("; ") + ".";
+}
+
+let pularLembrete = false;
+function interpretarSemLembrete(txt) { pularLembrete = true; try { return interpretar(txt); } finally { pularLembrete = false; } }
 function interpretar(txt) {
   const t = sem(txt), ag = id => agentes().find(a => a.id === id).fala, ym = mesRef();
   if (seg.emCoacao()) return fachada(t);
@@ -1599,6 +1673,18 @@ function interpretar(txt) {
     return trava.confirmarForcado("apagar o cadastro da sua voz").then(ok => { if (!ok) return "Sem o " + trava.nomeBio() + " eu não apago, André."; vozid.apagar(); registrarAcesso("voz_apagada", "").catch(() => {}); return "Feito, André. Apaguei sua impressão de voz deste aparelho. Quando quiser, é só dizer: cadastrar minha voz."; }); }
   if (/\bvoz\b/.test(t) && /(cadastr|grav|registr|trein|ensin|aprend|reconhec)/.test(t) && t.split(/\s+/).length <= 14
       && !/(sua voz|voz do jarvis|voz neural|trocar|mudar|escolh|reconhece (a )?minha|conhece (a )?minha|sabe (a )?minha)/.test(t)) { perguntaDoCerebro = false; return cadastroVoz(); } // "cadastrar a minha voz", "grava minha voz", "quero cadastrar minha voz agora"
+  // resumo da semana (11/12): a rotina de sábado 10h30 grava em notas_internas "jarvis_semana"
+  if (/(o que|que) (voce|vc) fez (por mim|pra mim|para mim)?.{0,12}(essa|esta|nessa|nesta|na) semana|resumo da (minha )?semana|minha semana com voce|como foi (a|minha|nossa) semana/.test(t)) {
+    let w = null; try { w = JSON.parse(D().notas_internas?.find(x => x.chave === "jarvis_semana")?.texto || "null"); } catch { /* */ }
+    if (w?.fala) { respostaDoCerebro = true; return w.fala; }
+    return "André, o resumo da semana sai todo sábado às 10h30. Assim que ficar pronto eu te aviso por notificação.";
+  }
+  // lembretes e compromissos com hora (11/12)
+  if (/\b(meus|quais|ver|lista[a-z]*) (os )?(lembretes|compromissos marcados)\b/.test(t)) return meusLembretes(false);
+  if (/\b(cancela|cancelar|apaga|desmarca|desmarcar|tira)\b.{0,20}\b(lembrete|compromisso|reuniao|aviso)\b/.test(t)) return meusLembretes(true);
+  if (!pularLembrete && (RE_LEMBRETE.test(t) || RE_COMPROMISSO.test(t)) && !/\?\s*$/.test(txt) && !/^(?:jarvis[\s,]*)?(?:qual|quais|como|o que|tem |quando|quantas?|quanto|voce sabe)\b/.test(t) && !/\b(voce lembra|se lembra|lembra (de )?(quando|o que|como|qual|quanto))\b/.test(t)) {
+    const p = pedidoLembrete(txt, t); return p.then(r => r ?? interpretarSemLembrete(txt));
+  }
   if (/(voce )?(reconhece|conhece|sabe) (a )?minha voz/.test(t)) { perguntaDoCerebro = false; const p = vozid.perfil();
     return p ? `Reconheço sim, André! Cadastrada em ${C.dataBR(String(p.em).slice(0, 10))}, e a cada conversa eu reconheço melhor. Se outra pessoa falar comigo, eu pergunto quem é e te aviso.` : "Ainda não, André. Diga: Jarvis, cadastrar minha voz. Leva um minutinho."; }
   if (RE_ABRIR_EQUIPE.test(t)) { setTimeout(() => location.href = "agentes.html", 1200); return "Abrindo a equipe, André: organograma, reunião do dia e o que precisa do seu OK."; }
@@ -1808,7 +1894,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j98";
+const VER_J = "j99";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
