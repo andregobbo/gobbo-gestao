@@ -428,3 +428,14 @@ html:not(.conversando) .conversa-card { display: none; }
 #conversa .msg .tk.lida { color: #53bdeb; }
 #conversa .msg.u.pendente { opacity: .85; }
 #conversa .msg.ao-vivo { border-radius: 12px; }
+
+/* painel de status (11/12): Claude · voz · fila · seu OK · resposta */
+.metricas { position: static; display: flex; gap: 6px; justify-content: center; flex-wrap: nowrap; margin: 4px auto 2px; width: 100%; max-width: 560px; padding: 0 8px; box-sizing: border-box; }
+.metricas .met { flex: 1 1 0; min-width: 62px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 4px; border-radius: 8px;
+  border: 1px solid rgba(0, 229, 255, .22); background: rgba(2, 14, 24, .7); color: inherit; cursor: pointer; font: inherit; }
+.metricas .met:disabled { cursor: default; }
+.metricas .met span { font: 600 8.5px var(--mono, monospace); letter-spacing: .14em; opacity: .65; }
+.metricas .met b { font: 700 11px var(--mono, monospace); letter-spacing: .06em; }
+.metricas .met.ok b { color: #2ee59d; } .metricas .met.alerta b { color: #ffc14d; } .metricas .met.info b { color: var(--ciano, #00e5ff); }
+.metricas .met::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .0; }
+html.conversando .metricas { display: none; }

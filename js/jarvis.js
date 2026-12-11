@@ -316,7 +316,39 @@ let perguntasHoje = 0;
 function subEstado() {
   const sd = saude();
   $("subEstado").textContent = `${perguntasHoje} pergunta(s) · ${memoria().length} lembrança(s) · ${sd.agOk}/${sd.agN} agentes ok`;
+  metricas();
 }
+// Painel de status (11/12, ideia de "command center" adaptada): Claude do Mac, voz, fila, propostas esperando OK e
+// tempo de resposta de hoje. Toque em cada item leva ao lugar certo.
+let propostasAguardando = null, propostasEm = 0;
+async function contarPropostas() {
+  if (db.getModo() !== "supabase" || Date.now() - propostasEm < 60000) return;
+  propostasEm = Date.now();
+  try { const cli = await db.supabase(); const { count } = await cli.from("agentes_propostas").select("id", { count: "exact", head: true }).eq("status", "aguardando"); propostasAguardando = count ?? null; metricas(); } catch { /* */ }
+}
+function respostaHoje() {
+  try {
+    const l = JSON.parse(D().notas_internas?.find(x => x.chave === "jarvis_latencias")?.texto || "[]");
+    const h = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // dia de Brasília
+    const v = l.filter(x => String(x.em).startsWith(h) && x.resp).map(x => x.resp).sort((a, b) => a - b);
+    return v.length ? v[Math.floor(v.length / 2)] / 1000 : null;
+  } catch { return null; }
+}
+function metricas() {
+  const el = $("metricas"); if (!el) return;
+  contarPropostas();
+  const fila = pendentesFila().length, rs = respostaHoje();
+  const itens = [
+    { k: "CLAUDE", v: ponteViva ? (estadoAtual === "pensando" ? "PENSANDO" : "ONLINE") : "RESERVA", c: ponteViva ? "ok" : "alerta", t: ponteViva ? "Claude do Mac conectado" : "Mac dormindo: respondo pela reserva", a: () => enviar("checkup") },
+    { k: "VOZ", v: vozid.cadastrada() ? "RECONHECE" : "CADASTRAR", c: vozid.cadastrada() ? "ok" : "alerta", t: vozid.cadastrada() ? "sua voz está cadastrada neste aparelho" : "toque para cadastrar sua voz", a: () => vozid.cadastrada() ? enviar("você reconhece minha voz") : enviar("cadastrar minha voz") },
+    { k: "FILA", v: String(fila), c: fila ? "info" : "ok", t: "tarefas na fila do Claude", a: () => enviar("minhas tarefas") },
+    { k: "SEU OK", v: propostasAguardando == null ? "–" : String(propostasAguardando), c: propostasAguardando ? "alerta" : "ok", t: "propostas dos agentes esperando sua decisão", a: () => { location.href = "agentes.html"; } },
+    { k: "RESPOSTA", v: rs == null ? "–" : rs.toFixed(1).replace(".", ",") + " s", c: rs == null ? "info" : rs <= 8 ? "ok" : rs <= 13 ? "info" : "alerta", t: "tempo médio de resposta hoje (do fim da sua fala até a 1ª palavra)", a: null },
+  ];
+  el.innerHTML = itens.map((x, i) => `<button type="button" class="met ${x.c}" data-i="${i}" title="${esc(x.t)}"><span>${x.k}</span><b>${esc(x.v)}</b></button>`).join("");
+  el.querySelectorAll(".met").forEach(b => { const x = itens[+b.dataset.i]; if (x.a) b.onclick = x.a; else b.disabled = true; });
+}
+setInterval(() => { if (!document.hidden) metricas(); }, 30000);
 
 // briefing: cartão que abre no topo do planeta (como no início do dia)
 function briefing() {
@@ -1776,7 +1808,7 @@ function liberarVoz() {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   } catch { /* */ }
 }
-const VER_J = "j97";
+const VER_J = "j98";
 // ---------------- modo SEXTOU: toda sexta (ou quando o André pede) as respostas vêm animadas e com a trilha ----------------
 const sextou = () => { const v = localStorage.getItem("jarvis_sextou"); if (v === "off-" + hoje()) return false; return new Date().getDay() === 5 || v === hoje(); };
 const FRASES_SEXTOU = ["SEXTOU, André! Final de semana batendo na porta e eu aqui no clima. Manda o que precisa que hoje é dia de resolver rapidinho e curtir!",
